@@ -1,0 +1,65 @@
+# `tomlfuse-parse`
+
+[![Crates.io](https://img.shields.io/crates/v/tomlfuse-parse)](https://crates.io/crates/tomlfuse-parse) [![docs.rs](https://img.shields.io/docsrs/tomlfuse-parse)](https://docs.rs/tomlfuse-parse)
+
+> Read TOML 1.0 and 1.1 with no std and no allocator, as events over the caller's own text.
+
+It reads one document from bytes you hold and tells a [`Visitor`] what it says, in the order it says it. It is `#![no_std]`, never allocates and has no dependencies, and it passes every valid and invalid case of the official toml-test suite for both TOML 1.0.0 and 1.1.0. Keys and strings come out as spans of your text and are decoded only when you ask, numbers and dates come out decoded.
+
+## Usage
+
+```bash
+cargo add tomlfuse-parse
+```
+
+```rust
+use core::convert::Infallible;
+use tomlfuse_parse::{nodes_for, parse, KeyPath, Node, Options, Scalar, Version, Visitor};
+
+const TEXT: &[u8] = b"name = \"tomlfuse\"\nport = 8080\n";
+
+#[derive(Default)]
+struct Port {
+    at_port: bool,
+    port: Option<i64>,
+}
+
+impl<'s> Visitor<'s> for Port {
+    type Error = Infallible;
+
+    fn key(&mut self, path: KeyPath<'s>) -> Result<(), Infallible> {
+        self.at_port = path.raw() == "port";
+        Ok(())
+    }
+
+    fn scalar(&mut self, value: Scalar<'s>) -> Result<(), Infallible> {
+        if let (true, Scalar::Integer(n)) = (self.at_port, value) {
+            self.port = Some(n);
+        }
+        Ok(())
+    }
+}
+
+let mut nodes = [Node::EMPTY; nodes_for(TEXT.len())];
+let mut port = Port::default();
+parse(TEXT, Options::new(Version::V1_1_0), &mut nodes, &mut port).unwrap();
+assert_eq!(port.port, Some(8080));
+```
+
+What would need a heap elsewhere, remembering which keys and tables a document has already defined, lives in a slice of [`Node`]s you hand in. [`nodes_for`] of the text's length is always enough, and most documents use far less, so `parse` gives back the most it held and a short slice is an [`ErrorKind::OutOfNodes`] rather than a wrong answer. Every event method has a default that does nothing, and returning an error from one stops the read with your error and the byte offset it stopped at. `()` is a visitor too, for checking a document without reading anything out of it.
+
+A string arrives as a [`Str`], which borrows straight from the text with `as_borrowed` when there is nothing to decode, walks its characters one at a time with `chars`, or decodes into a buffer of yours with `decode_into`, which tells you the size it needs when the buffer is short. Arrays and inline tables nest by recursion, bounded by `Options::max_depth`.
+
+[`Visitor`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/trait.Visitor.html
+[`Node`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Node.html
+[`nodes_for`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/fn.nodes_for.html
+[`ErrorKind::OutOfNodes`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/enum.ErrorKind.html#variant.OutOfNodes
+[`Str`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Str.html
+
+## License
+
+> The project is licensed under the Mozilla Public License 2.0.
+
+`SPDX-License-Identifier: MPL-2.0`
+
+> You can check out the full license [here](https://github.com/orgrinrt/tomlfuse/blob/dev/LICENSE)
