@@ -222,7 +222,7 @@ fn from_entry(e: Entry<'_, '_>) -> DecodedValue {
 fn read(text: &[u8], version: Version) -> Result<(DecodedValue, DecodedValue, usize), Error> {
     let mut nodes = vec![Node::EMPTY; nodes_for(text.len())];
     let mut builder = Builder::default();
-    let doc = parse(text, Options::new(version), &mut nodes, &mut builder)?;
+    let doc = parse(text, Options::new(version), &mut nodes[..], &mut builder)?;
     let viewed = from_entry(doc.root());
     Ok((DecodedValue::Table(builder.root), viewed, doc.used()))
 }
@@ -282,7 +282,7 @@ fn every_case_of_every_version() {
                 // Running out of nodes or depth is the reader's limit, not the
                 // document's fault, so a refusal for either does not count.
                 Ok(Err(Error {
-                    kind: kind @ (ErrorKind::OutOfNodes | ErrorKind::TooDeep),
+                    kind: kind @ (ErrorKind::Exhausted(_) | ErrorKind::TooDeep),
                     ..
                 })) => println!("FAIL {label} {name}: refused for a limit, {kind:?}"),
                 Ok(Err(_)) => ip += 1,

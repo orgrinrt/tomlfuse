@@ -10,7 +10,7 @@ fn read<'s, 'n>(text: &'s str, nodes: &'n mut Vec<Node>) -> Document<'s, 'n> {
     parse(
         text.as_bytes(),
         Options::new(Version::V1_1_0),
-        nodes,
+        nodes.as_mut_slice(),
         &mut (),
     )
     .expect("reads")

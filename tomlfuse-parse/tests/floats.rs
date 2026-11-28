@@ -27,7 +27,7 @@ fn float(value: &str) -> f64 {
     parse(
         text.as_bytes(),
         Options::new(Version::V1_1_0),
-        &mut nodes,
+        &mut nodes[..],
         &mut f,
     )
     .unwrap_or_else(|e| panic!("{}: {e}", &value[..value.len().min(40)]));

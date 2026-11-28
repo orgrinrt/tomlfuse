@@ -13,7 +13,7 @@ fn comparisons(text: &str) -> u64 {
     let doc = parse(
         text.as_bytes(),
         Options::new(Version::V1_1_0),
-        &mut nodes,
+        &mut nodes[..],
         &mut (),
     )
     .expect("reads");

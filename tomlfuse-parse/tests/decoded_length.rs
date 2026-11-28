@@ -30,7 +30,7 @@ fn lengths(value: &str) -> (usize, usize) {
     parse(
         text.as_bytes(),
         Options::new(Version::V1_1_0),
-        &mut nodes,
+        &mut nodes[..],
         &mut l,
     )
     .unwrap_or_else(|e| panic!("{value}: {e}"));

@@ -16,6 +16,8 @@ homepage = "https://github.com/orgrinrt/tomlfuse"
 repository = "https://github.com/orgrinrt/tomlfuse"
 
 [dependencies]
+# Only `lend`, which needs no feature gate.
+notko = { version = "0.0.1", default-features = false }
 
 [dev-dependencies]
 # Pinned exactly: tests/toml_test.rs asserts how many cases each version has.

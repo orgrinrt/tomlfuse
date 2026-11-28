@@ -10,7 +10,7 @@ fn used(text: &str) -> usize {
     let mut nodes = vec![Node::EMPTY; nodes_for(text.len())];
     let mut options = Options::new(Version::V1_1_0);
     options.max_depth = u32::MAX;
-    parse(text.as_bytes(), options, &mut nodes, &mut ())
+    parse(text.as_bytes(), options, &mut nodes[..], &mut ())
         .unwrap_or_else(|e| panic!("{e} in {}", &text[..text.len().min(60)]))
         .used()
 }

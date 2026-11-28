@@ -30,7 +30,7 @@ fn a_colliding_pair() -> (String, String) {
 
 fn read(text: &str) -> Result<Vec<(String, String)>, ErrorKind<core::convert::Infallible>> {
     let mut nodes = vec![Node::EMPTY; nodes_for(text.len())];
-    let doc = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut nodes, &mut ())
+    let doc = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut nodes[..], &mut ())
         .map_err(|e| e.kind)?;
     Ok(doc
         .root()
@@ -54,7 +54,7 @@ fn two_names_of_one_hash_are_both_kept_and_found() {
         Ok(vec![(a.clone(), "1".into()), (b.clone(), "2".into())])
     );
     let mut nodes = vec![Node::EMPTY; nodes_for(text.len())];
-    let doc = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut nodes, &mut ()).unwrap();
+    let doc = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut nodes[..], &mut ()).unwrap();
     assert_eq!(doc.get([a.as_str()]).and_then(|e| e.value_text()), Some("1"));
     assert_eq!(doc.get([b.as_str()]).and_then(|e| e.value_text()), Some("2"));
 }
