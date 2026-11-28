@@ -46,7 +46,7 @@ parse(TEXT, Options::new(Version::V1_1_0), &mut nodes, &mut port).unwrap();
 assert_eq!(port.port, Some(8080));
 ```
 
-What would need a heap elsewhere lives in [`Node`]s you lend it, an array, a slice or any storage of yours that implements notko's [`Lend`]: every key, table, element and array item the document has, with the span of each key and value, which the read checks for a key or a table defined twice. [`nodes_for`] of the text's length is always enough, and most documents use far less, so a short lend is an [`ErrorKind::Exhausted`] saying how many nodes it held and the least it wanted, rather than a wrong answer. A node is 48 bytes and `nodes_for` gives one for every two bytes of text, so the lend it sizes is about 24 times the text; `Document::used` says how much of it a read filled, for a caller that wants to size the next one closer. Every event method has a default that does nothing, and returning an error from one stops the read with your error and the byte offset it stopped at. `()` is a visitor too, for reading a document without being told anything along the way.
+What would need a heap elsewhere lives in [`Node`]s you lend it, an array, a slice or any storage of yours that implements [`Lend`]: every key, table, element and array item the document has, with the span of each key and value, which the read checks for a key or a table defined twice. [`nodes_for`] of the text's length is always enough, and most documents use far less, so a short lend is an [`ErrorKind::Exhausted`] saying how many nodes it held and the least it wanted, rather than a wrong answer. A node is 48 bytes and `nodes_for` gives one for every two bytes of text, so the lend it sizes is about 24 times the text; `Document::used` says how much of it a read filled, for a caller that wants to size the next one closer. Every event method has a default that does nothing, and returning an error from one stops the read with your error and the byte offset it stopped at. `()` is a visitor too, for reading a document without being told anything along the way.
 
 `parse` gives back the [`Document`] it read, which reads the index back: from its `root`, each [`Entry`] has a `child` by decoded name, a `get` along a path of names, a `lookup` along a dotted key written the way TOML writes one (`KeyPath::parse` reads it, so `server."host.name"` is two keys), its `children` in the order the text has them, what it `holds`, the spans of its key and its value, and its `scalar` decoded on demand. A table's span runs from its header to the end of its last pair, so an edit can go straight to the text it changes.
 
@@ -56,7 +56,7 @@ A string arrives as a [`Str`], which borrows straight from the text with `as_bor
 [`Node`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Node.html
 [`nodes_for`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/fn.nodes_for.html
 [`ErrorKind::Exhausted`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/enum.ErrorKind.html#variant.Exhausted
-[`Lend`]: https://docs.rs/notko/latest/notko/lend/trait.Lend.html
+[`Lend`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/trait.Lend.html
 [`Str`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Str.html
 [`Document`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Document.html
 [`Entry`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Entry.html
