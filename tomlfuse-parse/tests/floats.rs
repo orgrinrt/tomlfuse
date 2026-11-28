@@ -148,3 +148,73 @@ fn an_exponent_past_every_integer_saturates_instead_of_wrapping() {
     assert_eq!(float(&format!("1.5e{}", underscored(&huge))), f64::INFINITY);
     assert_eq!(float(&format!("-1e{huge}")), f64::NEG_INFINITY);
 }
+
+/// A fixed sequence of bit patterns, the same on every run, so a mismatch is
+/// found again by the same seed.
+struct SplitMix(u64);
+
+impl Iterator for SplitMix {
+    type Item = u64;
+
+    fn next(&mut self) -> Option<u64> {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        Some(z ^ (z >> 31))
+    }
+}
+
+/// `text` reads to the bits `core`'s own parser gives it.
+fn agrees_with_core(text: &str) {
+    let want: f64 = text.parse().expect("core reads it");
+    assert_eq!(float(text).to_bits(), want.to_bits(), "{text}");
+}
+
+#[test]
+fn every_finite_float_reads_as_core_reads_it_in_four_lengths() {
+    // every other pattern is masked to a subnormal, so they are met as often
+    // as the normal ones
+    let patterns = SplitMix(0x746F_6D6C_6675_7365)
+        .enumerate()
+        .map(|(i, bits)| if i % 2 == 0 { bits } else { bits & 0x800F_FFFF_FFFF_FFFF })
+        .map(f64::from_bits)
+        .filter(|f| f.is_finite())
+        .take(60_000);
+    for f in patterns {
+        // the shortest form, one digit short of what decides every float, and
+        // two lengths that sit past the halfway points
+        let forms = [format!("{f:e}"), format!("{f:.15e}"), format!("{f:.17e}"), format!("{f:.25e}")];
+        for text in forms {
+            agrees_with_core(&text);
+        }
+    }
+}
+
+#[test]
+fn the_boundary_floats_read_as_core_reads_them() {
+    for text in [
+        // the smallest subnormal, the halfway point below it and just past
+        "5e-324",
+        "4.9406564584124654e-324",
+        "2.4703282292062327e-324",
+        "2.4703282292062328e-324",
+        // the largest subnormal and the smallest normal, and between them
+        "2.2250738585072009e-308",
+        "2.2250738585072011e-308",
+        "2.2250738585072014e-308",
+        // the largest float, the halfway point past it and just under
+        "1.7976931348623157e308",
+        "1.7976931348623158e308",
+        "1.7976931348623158079e308",
+        "1.797693134862315807e308",
+        // halfway between two neighbours, ties to even both ways
+        "9007199254740993.0",
+        "9007199254740995.0",
+        "0.1",
+        "-0.0",
+        "0.0",
+    ] {
+        agrees_with_core(text);
+    }
+}
