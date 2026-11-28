@@ -23,7 +23,7 @@ mod tree;
 use core::convert::Infallible;
 use core::fmt;
 
-use notko::lend::{Exhausted, Lend};
+pub use notko::lend::{Exhausted, Lend};
 
 pub use datetime::{Date, Datetime, Offset, Time};
 pub use document::{Children, Document, Entry, Holds};
@@ -264,7 +264,8 @@ pub const fn nodes_for(len: usize) -> usize {
 /// document, with the span of each key and value, which the checks read for
 /// a key or a table defined twice and the [`Document`] reads afterwards. Any
 /// [`Lend`] of nodes will do, an array, a slice, or storage of the caller's
-/// own, each slot set to [`Node::EMPTY`]. Its size bounds the document:
+/// own, whatever an earlier read left in it: every slot is written before it
+/// is read. Its size bounds the document:
 /// [`nodes_for`] of the text's length always suffices, and a smaller lend
 /// suffices for most documents; when it does not, the read stops with
 /// [`ErrorKind::Exhausted`].

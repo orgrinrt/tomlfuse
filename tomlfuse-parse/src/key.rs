@@ -61,20 +61,29 @@ impl<'s> KeyPath<'s> {
     /// against `version`: each key bare, `"basic"` or `'literal'`, spaces and
     /// tabs allowed around each dot and nowhere else. It is refused with the
     /// byte offset where it stops being one: at the first byte that is no key
-    /// or dot, or at the end of a path that ends on a dot.
+    /// or dot, at the end of a path that ends on a dot, or at the first of the
+    /// spaces it ends on.
     pub fn parse(text: &'s str, version: Version) -> Result<Self, Error> {
         match path::<Infallible>(text, 0, version) {
             Ok((p, end)) if end == text.len() => Ok(p),
             Ok((_, end)) => {
                 let rest = &text.as_bytes()[end..];
-                let at = end
-                    + rest
-                        .iter()
-                        .take_while(|c| matches!(c, b' ' | b'\t'))
-                        .count();
-                Err(Error {
-                    kind: ErrorKind::Expected("a dot or the end of the key path"),
-                    at,
+                let blank = rest
+                    .iter()
+                    .take_while(|c| matches!(c, b' ' | b'\t'))
+                    .count();
+                // Space up to the end of the text stands where the path should
+                // have ended; space before anything else is where a dot was due.
+                Err(if blank == rest.len() {
+                    Error {
+                        kind: ErrorKind::Expected("the end of the key path"),
+                        at: end,
+                    }
+                } else {
+                    Error {
+                        kind: ErrorKind::Expected("a dot or the end of the key path"),
+                        at: end + blank,
+                    }
                 })
             },
             Err((kind, at)) => Err(Error {
