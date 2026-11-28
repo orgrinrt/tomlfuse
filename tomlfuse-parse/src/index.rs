@@ -2,6 +2,8 @@
 //! node per table, key and array item, linked parent to children in the order
 //! the text has them, each with the span of its key and of its value.
 
+use notko::lend::Exhausted;
+
 use crate::key::Key;
 use crate::tree;
 use crate::{Error, ErrorKind};
@@ -183,8 +185,14 @@ impl<'s, 'n> Index<'s, 'n> {
     /// `node` as the last child of `parent` (`NONE` for the root).
     fn append<E>(&mut self, parent: u32, node: Node, at: usize) -> Result<u32, Error<E>> {
         let n = self.len;
+        // The read stops here and has not seen the rest of the text, so one
+        // more node than the lend held is all it knows it wanted.
+        let had = self.nodes.len();
         let slot = self.nodes.get_mut(n as usize).ok_or(Error {
-            kind: ErrorKind::OutOfNodes,
+            kind: ErrorKind::Exhausted(Exhausted {
+                wanted: had + 1,
+                had,
+            }),
             at,
         })?;
         *slot = node;

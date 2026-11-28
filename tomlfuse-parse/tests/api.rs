@@ -59,14 +59,24 @@ fn short(had: usize) -> ErrorKind {
 fn a_short_lend_is_refused_at_the_key_that_did_not_fit() {
     let text = "a = 1\nb = 2\n[t]\nc = 3\n";
     let mut index = [Node::EMPTY; 3];
-    let e = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut index, &mut ())
-        .map(|d| d.used())
-        .expect_err("three nodes hold a, b and t, and not c");
+    let e = parse(
+        text.as_bytes(),
+        Options::new(Version::V1_1_0),
+        &mut index,
+        &mut (),
+    )
+    .map(|d| d.used())
+    .expect_err("three nodes hold a, b and t, and not c");
     assert_eq!((e.kind, e.at), (short(3), text.find("c =").expect("c")));
     // an empty lend is refused at the first thing that takes a node
-    let e = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut [], &mut ())
-        .map(|d| d.used())
-        .expect_err("nothing fits in no nodes");
+    let e = parse(
+        text.as_bytes(),
+        Options::new(Version::V1_1_0),
+        &mut [],
+        &mut (),
+    )
+    .map(|d| d.used())
+    .expect_err("nothing fits in no nodes");
     assert_eq!((e.kind, e.at), (short(0), 0));
 }
 
@@ -74,14 +84,24 @@ fn a_short_lend_is_refused_at_the_key_that_did_not_fit() {
 fn any_lend_of_nodes_reads_a_document() {
     let text = "a = 1\n[t]\nb = [1, 2]\n";
     let mut array = [Node::EMPTY; nodes_for(22)];
-    let by_array = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut array, &mut ())
-        .map(|d| d.used())
-        .expect("an array");
+    let by_array = parse(
+        text.as_bytes(),
+        Options::new(Version::V1_1_0),
+        &mut array,
+        &mut (),
+    )
+    .map(|d| d.used())
+    .expect("an array");
     let mut vec = vec![Node::EMPTY; nodes_for(text.len())];
     let mut slice: &mut [Node] = &mut vec;
-    let by_slice = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut slice, &mut ())
-        .map(|d| d.used())
-        .expect("a borrowed slice");
+    let by_slice = parse(
+        text.as_bytes(),
+        Options::new(Version::V1_1_0),
+        &mut slice,
+        &mut (),
+    )
+    .map(|d| d.used())
+    .expect("a borrowed slice");
     // a lender of the caller's own, which hands out the part it chose
     struct Tail(Vec<Node>);
     impl Lend<Node> for Tail {
@@ -90,10 +110,18 @@ fn any_lend_of_nodes_reads_a_document() {
         }
     }
     let mut own = Tail(vec![Node::EMPTY; 6]);
-    let doc = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut own, &mut ())
-        .expect("a lender of its own");
+    let doc = parse(
+        text.as_bytes(),
+        Options::new(Version::V1_1_0),
+        &mut own,
+        &mut (),
+    )
+    .expect("a lender of its own");
     assert_eq!((by_array, by_slice, doc.used()), (5, 5, 5));
-    assert_eq!(doc.get(["t", "b"]).and_then(|e| e.value_text()), Some("[1, 2]"));
+    assert_eq!(
+        doc.get(["t", "b"]).and_then(|e| e.value_text()),
+        Some("[1, 2]")
+    );
 }
 
 #[test]
