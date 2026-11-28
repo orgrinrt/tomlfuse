@@ -34,7 +34,7 @@ fn order(src: &str, nodes: &[Node], hash: u32, name: Str<'_>, raw: &str, n: u32)
     // The fault takes two names with one hash for one name, so a pair that
     // collides is refused as a duplicate.
     #[cfg(tomlfuse_parse_fault = "hash_tie")]
-    let _ = (&name, raw);
+    let _ = (src, &name, raw);
     #[cfg(tomlfuse_parse_fault = "hash_tie")]
     return hash.cmp(&node.hash);
     #[cfg(not(tomlfuse_parse_fault = "hash_tie"))]
