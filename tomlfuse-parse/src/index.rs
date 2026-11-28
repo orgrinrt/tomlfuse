@@ -77,6 +77,13 @@ impl Node {
     };
 }
 
+impl Default for Node {
+    /// [`Node::EMPTY`], so storage of nodes made by `Default` is a lend too.
+    fn default() -> Self {
+        Node::EMPTY
+    }
+}
+
 /// The root table's own links, which no node holds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Root {

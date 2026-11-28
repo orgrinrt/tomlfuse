@@ -361,3 +361,20 @@ fn a_lend_left_dirty_by_an_earlier_read_reads_the_next_document_as_a_fresh_one_d
         Some("[2]")
     );
 }
+
+#[test]
+fn a_lend_made_by_default_reads_as_one_of_empty_nodes() {
+    // An array of nodes from `Default`, as generic storage of a caller's makes it, reads a document as
+    // `Node::EMPTY` does.
+    let text = "a = 1\n[t]\nb = \"x\"\n";
+    let mut index: [Node; 16] = Default::default();
+    let doc = parse(
+        text.as_bytes(),
+        Options::new(Version::V1_1_0),
+        &mut index,
+        &mut (),
+    )
+    .expect("sixteen default nodes hold the document");
+    assert_eq!(doc.used(), 3);
+    assert!(doc.root().child("t").and_then(|t| t.child("b")).is_some());
+}
