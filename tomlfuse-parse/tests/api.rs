@@ -1,6 +1,6 @@
 //! What the reader promises beyond the toml-test suite: what a short index
-//! does, how strings decode, where nesting stops, that the index forgets the
-//! inside of a value once it is closed, and how a visitor stops a read.
+//! does, how strings decode, where nesting stops, that the index keeps the
+//! inside of every value, and how a visitor stops a read.
 
 use std::convert::Infallible;
 
@@ -33,7 +33,7 @@ fn read(text: &str, nodes: usize) -> Result<(usize, Strings), ErrorKind> {
         &mut index,
         &mut v,
     )
-    .map(|peak| (peak, v))
+    .map(|doc| (doc.used(), v))
     .map_err(|e| e.kind)
 }
 
@@ -46,13 +46,14 @@ fn a_short_index_is_refused_and_one_more_node_is_enough() {
 }
 
 #[test]
-fn the_inside_of_a_closed_value_is_forgotten() {
-    // Each element's inline table needs an element node and its keys while
-    // it is read, and none of them once the array is closed.
-    let text = "a = [{x = 1, y = 2}, {x = 1, y = 2}, {x = 1, y = 2}]\nb = 1\n";
-    let (peak, _) = read(text, nodes_for(text.len())).expect("reads");
-    // `a`, then one element and its `x` and `y`; `b` reuses a freed slot.
-    assert_eq!(peak, 4);
+fn the_inside_of_every_value_is_kept() {
+    // The document is read back from the index, so every element of the
+    // array and every key of its inline tables keeps its node.
+    let text = "a = [{x = 1, y = 2}, {x = 1, y = 2}, {x = 1, y = 2}]\nb = [1, 2]\n";
+    let (used, _) = read(text, nodes_for(text.len())).expect("reads");
+    // `a`, three elements with an `x` and a `y` each, `b` and its two items.
+    assert_eq!(used, 1 + 3 * 3 + 1 + 2);
+    assert_eq!(read(text, used - 1).err(), Some(ErrorKind::OutOfNodes));
 }
 
 #[test]
@@ -115,14 +116,17 @@ fn decode_into_says_the_size_it_needs() {
 #[test]
 fn nesting_past_the_bound_is_refused() {
     let deep = format!("a = {}{}", "[".repeat(129), "]".repeat(129));
-    assert_eq!(read(&deep, 8).err(), Some(ErrorKind::TooDeep));
+    assert_eq!(
+        read(&deep, nodes_for(deep.len())).err(),
+        Some(ErrorKind::TooDeep)
+    );
     let fits = format!("a = {}{}", "[".repeat(128), "]".repeat(128));
-    assert!(read(&fits, 8).is_ok());
+    assert!(read(&fits, nodes_for(fits.len())).is_ok());
 }
 
 #[test]
-fn a_node_is_twenty_eight_bytes() {
-    assert_eq!(size_of::<Node>(), 28);
+fn a_node_is_thirty_six_bytes() {
+    assert_eq!(size_of::<Node>(), 36);
 }
 
 /// Stops the read at the first key named `stop`, and counts the keys before.
@@ -151,7 +155,7 @@ fn a_visitor_error_stops_the_read_at_the_event() {
     let text = b"a = 1\nstop = 2\nb = 3\n";
     let mut index = [Node::EMPTY; nodes_for(20)];
     let mut v = StopAt::default();
-    let got = parse(text, Options::new(Version::V1_1_0), &mut index, &mut v);
+    let got = parse(text, Options::new(Version::V1_1_0), &mut index, &mut v).map(|d| d.used());
     assert_eq!(
         got,
         Err(Error {
@@ -174,7 +178,10 @@ fn a_document_refused_before_the_visitor_is_reached_is_the_documents_error() {
         &mut index,
         &mut StopAt::default(),
     );
-    assert_eq!(got.map_err(|e| e.kind), Err(ErrorKind::DuplicateKey));
+    assert_eq!(
+        got.map(|d| d.used()).map_err(|e| e.kind),
+        Err(ErrorKind::DuplicateKey)
+    );
 }
 
 #[test]
@@ -186,7 +193,7 @@ fn the_unit_visitor_checks_a_document_and_reads_nothing() {
         &mut index,
         &mut (),
     );
-    assert_eq!(ok, Ok(2));
+    assert_eq!(ok.map(|d| d.used()), Ok(2));
     let refused = parse(
         b"[t]\n[t]\n",
         Options::new(Version::V1_0_0),
@@ -194,7 +201,7 @@ fn the_unit_visitor_checks_a_document_and_reads_nothing() {
         &mut (),
     );
     assert_eq!(
-        refused,
+        refused.map(|d| d.used()),
         Err(Error {
             kind: ErrorKind::DuplicateTable,
             at: 5,

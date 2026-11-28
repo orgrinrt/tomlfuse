@@ -1,8 +1,9 @@
 //! Runs the reader over every case of the toml-test suite, for each spec
 //! version the data carries, and prints one line per failing case.
 //!
-//! A valid case passes when the document built from the reader's events
-//! equals the case's JSON, compared as values by `toml_test::DecodedValue`.
+//! A valid case passes when the document built from the reader's events,
+//! and the document read back from the index it leaves, each equal the
+//! case's JSON, compared as values by `toml_test::DecodedValue`.
 //! An invalid case passes when the reader refuses it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -11,7 +12,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use toml_test::{DecodedScalar, DecodedValue};
 use tomlfuse_parse::{
-    nodes_for, parse, Datetime, Error, KeyPath, Node, Offset, Options, Scalar, Version, Visitor,
+    nodes_for, parse, Datetime, Entry, Error, Holds, KeyPath, Node, Offset, Options, Scalar,
+    Version, Visitor,
 };
 
 /// Per version: valid cases passed and listed, invalid cases refused and
@@ -185,11 +187,33 @@ impl<'s> Visitor<'s> for Builder {
     }
 }
 
-fn read(text: &[u8], version: Version) -> Result<(DecodedValue, usize), Error> {
+/// toml-test's JSON form of one entry of a read document, walked through the
+/// document's own view rather than the events.
+fn from_entry(e: Entry<'_, '_>) -> DecodedValue {
+    match e.holds() {
+        Holds::Table | Holds::InlineTable => DecodedValue::Table(
+            e.children()
+                .map(|c| {
+                    let name = c.key().expect("a table's child has a key").name();
+                    (name.chars().collect(), from_entry(c))
+                })
+                .collect(),
+        ),
+        Holds::Array | Holds::ArrayOfTables => {
+            DecodedValue::Array(e.children().map(from_entry).collect())
+        },
+        Holds::Scalar => DecodedValue::Scalar(scalar(e.scalar().expect("a scalar decodes"))),
+    }
+}
+
+/// The document as the events built it and as the view reads it back, and
+/// how many nodes it filled.
+fn read(text: &[u8], version: Version) -> Result<(DecodedValue, DecodedValue, usize), Error> {
     let mut nodes = vec![Node::EMPTY; nodes_for(text.len())];
     let mut builder = Builder::default();
-    let peak = parse(text, Options::new(version), &mut nodes, &mut builder)?;
-    Ok((DecodedValue::Table(builder.root), peak))
+    let doc = parse(text, Options::new(version), &mut nodes, &mut builder)?;
+    let viewed = from_entry(doc.root());
+    Ok((DecodedValue::Table(builder.root), viewed, doc.used()))
 }
 
 fn listed(label: &str) -> HashSet<String> {
@@ -198,18 +222,19 @@ fn listed(label: &str) -> HashSet<String> {
         .collect()
 }
 
-/// Reads one valid case: the most nodes it held, or why it failed.
+fn pretty(v: &DecodedValue) -> String {
+    v.to_string_pretty().unwrap_or_default().replace('\n', " ")
+}
+
+/// Reads one valid case: the nodes it filled, or why it failed.
 fn valid_case(fixture: &[u8], expected: &[u8], version: Version) -> Result<usize, String> {
     let expected = DecodedValue::from_slice(expected).expect("the case's JSON reads");
     catch_unwind(AssertUnwindSafe(|| match read(fixture, version) {
-        Ok((actual, peak)) if actual == expected => Ok(peak),
-        Ok((actual, _)) => Err(format!(
-            "decoded differently: {}",
-            actual
-                .to_string_pretty()
-                .unwrap_or_default()
-                .replace('\n', " ")
-        )),
+        Ok((built, viewed, used)) if built == expected && viewed == expected => Ok(used),
+        Ok((built, _, _)) if built != expected => {
+            Err(format!("decoded differently: {}", pretty(&built)))
+        },
+        Ok((_, viewed, _)) => Err(format!("read back differently: {}", pretty(&viewed))),
         Err(e) => Err(format!("refused: {e}")),
     }))
     .unwrap_or_else(|_| Err("the comparison panicked".into()))
@@ -254,7 +279,7 @@ fn every_case_of_every_version() {
         }
         println!("TOTAL {label}: valid {vp}/{vt} passed, invalid {ip}/{it} refused");
         println!(
-            "NODES {label}: most held at once {} (by {}, {} bytes)",
+            "NODES {label}: most filled {} (by {}, {} bytes)",
             most.0, most.2, most.1
         );
         table.push((label, vp, vt, ip, it));

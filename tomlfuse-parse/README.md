@@ -2,9 +2,9 @@
 
 [![Crates.io](https://img.shields.io/crates/v/tomlfuse-parse)](https://crates.io/crates/tomlfuse-parse) [![docs.rs](https://img.shields.io/docsrs/tomlfuse-parse)](https://docs.rs/tomlfuse-parse)
 
-> Read TOML 1.0 and 1.1 with no std and no allocator, as events over the caller's own text.
+> Read TOML 1.0 and 1.1 with no std and no allocator, as events and as a document over the caller's own text.
 
-It reads one document from bytes you hold and tells a [`Visitor`] what it says, in the order it says it. It is `#![no_std]`, never allocates and has no dependencies, and it passes every valid and invalid case of the official toml-test suite for both TOML 1.0.0 and 1.1.0. Keys and strings come out as spans of your text and are decoded only when you ask, numbers and dates come out decoded.
+It reads one document from bytes you hold and tells a [`Visitor`] what it says, in the order it says it, and leaves the whole document in an index you hand in. It is `#![no_std]`, never allocates and has no dependencies, and it passes every valid and invalid case of the official toml-test suite for both TOML 1.0.0 and 1.1.0. Keys and strings come out as spans of your text and are decoded only when you ask, numbers and dates come out decoded.
 
 ## Usage
 
@@ -46,7 +46,9 @@ parse(TEXT, Options::new(Version::V1_1_0), &mut nodes, &mut port).unwrap();
 assert_eq!(port.port, Some(8080));
 ```
 
-What would need a heap elsewhere, remembering which keys and tables a document has already defined, lives in a slice of [`Node`]s you hand in. [`nodes_for`] of the text's length is always enough, and most documents use far less, so `parse` gives back the most it held and a short slice is an [`ErrorKind::OutOfNodes`] rather than a wrong answer. Every event method has a default that does nothing, and returning an error from one stops the read with your error and the byte offset it stopped at. `()` is a visitor too, for checking a document without reading anything out of it.
+What would need a heap elsewhere lives in a slice of [`Node`]s you hand in: every key, table, element and array item the document has, with the span of each key and value, which the read checks for a key or a table defined twice. [`nodes_for`] of the text's length is always enough, and most documents use far less, so a short slice is an [`ErrorKind::OutOfNodes`] rather than a wrong answer. Every event method has a default that does nothing, and returning an error from one stops the read with your error and the byte offset it stopped at. `()` is a visitor too, for reading a document without being told anything along the way.
+
+`parse` gives back the [`Document`] it read, which reads the index back: from its `root`, each [`Entry`] has a `child` by decoded name, its `children` in the order the text has them, what it `holds`, the spans of its key and its value, and its `scalar` decoded on demand. A table's span runs from its header to the end of its last pair, so an edit can go straight to the text it changes.
 
 A string arrives as a [`Str`], which borrows straight from the text with `as_borrowed` when there is nothing to decode, walks its characters one at a time with `chars`, or decodes into a buffer of yours with `decode_into`, which tells you the size it needs when the buffer is short. Arrays and inline tables nest by recursion, bounded by `Options::max_depth`.
 
@@ -55,6 +57,8 @@ A string arrives as a [`Str`], which borrows straight from the text with `as_bor
 [`nodes_for`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/fn.nodes_for.html
 [`ErrorKind::OutOfNodes`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/enum.ErrorKind.html#variant.OutOfNodes
 [`Str`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Str.html
+[`Document`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Document.html
+[`Entry`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Entry.html
 
 ## License
 

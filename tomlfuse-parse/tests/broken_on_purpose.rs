@@ -143,5 +143,5 @@ fn a_total_line_reads_back() {
             invalid: (494, 494),
         })
     );
-    assert_eq!(total("NODES 1.1.0: most held at once 26"), None);
+    assert_eq!(total("NODES 1.1.0: most filled 42"), None);
 }

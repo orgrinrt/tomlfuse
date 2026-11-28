@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.88.0"
 authors = ["orgrinrt", "Hiisi Digital"]
 description = """
-Read TOML 1.0 and 1.1 with no std and no allocator, as events over the caller's own text.
+Read TOML 1.0 and 1.1 with no std and no allocator, as events and as a document over the caller's own text.
 """
 license = "MPL-2.0"
 readme = "README.md"

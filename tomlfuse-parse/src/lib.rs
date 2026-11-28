@@ -4,6 +4,7 @@
 #![warn(missing_docs)]
 
 mod datetime;
+mod document;
 mod index;
 mod key;
 mod number;
@@ -14,6 +15,7 @@ use core::convert::Infallible;
 use core::fmt;
 
 pub use datetime::{Date, Datetime, Offset, Time};
+pub use document::{Children, Document, Entry, Holds};
 pub use index::Node;
 pub use key::{Key, KeyPath, Keys};
 pub use string::{Str, StrChars, StrKind};
@@ -232,29 +234,31 @@ impl<E: fmt::Debug + fmt::Display> core::error::Error for Error<E> {}
 /// How many index nodes always suffice for a text of `len` bytes.
 ///
 /// Every node the reader keeps is paid for by at least two bytes of text: a
-/// key and the separator after it, a `{}` in an array, a `[[k]]` header
-/// that makes two nodes from at least five bytes. Most documents need far
-/// fewer, and [`parse`] gives the most a read held.
+/// key and the separator after it, an array item and the comma or bracket
+/// after it, a `[[k]]` header that makes two nodes from at least five bytes.
+/// Most documents need far fewer, and [`Document::used`] says how many a
+/// read filled.
 pub const fn nodes_for(len: usize) -> usize {
     len / 2 + 1
 }
 
-/// Reads `text` against `options`, telling `visitor` what it says.
+/// Reads `text` against `options`, telling `visitor` what it says, and gives
+/// back the [`Document`] it read.
 ///
-/// `nodes` is the index for the checks that need to remember what came
-/// before: a key or a table defined twice, a dotted key or an inline table
-/// reopened. Its size bounds the document: [`nodes_for`] of the text's length
-/// always suffices, and a smaller slice suffices for most documents; when it
-/// does not, the read stops with [`ErrorKind::OutOfNodes`]. On success it
-/// gives the most nodes the read held at once.
+/// `nodes` is the index: every key, table, element and array item of the
+/// document, with the span of each key and value, which the checks read for
+/// a key or a table defined twice and the [`Document`] reads afterwards. Its
+/// size bounds the document: [`nodes_for`] of the text's length always
+/// suffices, and a smaller slice suffices for most documents; when it does
+/// not, the read stops with [`ErrorKind::OutOfNodes`].
 ///
 /// A leading byte order mark is skipped. Nothing is allocated.
-pub fn parse<'s, V: Visitor<'s>>(
+pub fn parse<'s, 'n, V: Visitor<'s>>(
     text: &'s [u8],
     options: Options,
-    nodes: &mut [Node],
+    nodes: &'n mut [Node],
     visitor: &mut V,
-) -> Result<usize, Error<V::Error>> {
+) -> Result<Document<'s, 'n>, Error<V::Error>> {
     let src = match core::str::from_utf8(text) {
         Ok(s) => s,
         Err(e) => {

@@ -1,11 +1,36 @@
 //! The reader: one pass over the text, recursive descent for values.
 
+use crate::document::Document;
 use crate::index::{Index, Kind, NONE};
 use crate::key::{self, KeyPath};
 use crate::string::{self, Str};
 use crate::{number, Error, ErrorKind, Node, Options, Scalar, Spanned, Version, Visitor};
 
 type Read<T, E> = Result<T, Error<E>>;
+
+/// The scalar written at `at`: a string of any quoting, a number, a boolean
+/// or a date and time, and the offset after it.
+pub(crate) fn scalar_at<'s, E>(src: &'s str, at: usize, v: Version) -> Spanned<Scalar<'s>, E> {
+    let b = src.as_bytes();
+    let s: Spanned<Str<'s>, E> = match b.get(at) {
+        Some(q @ (b'"' | b'\'')) if b[at..].starts_with(&[*q, *q, *q]) => {
+            string::multiline(src, at, *q, v)
+        },
+        Some(b'"') => string::basic(src, at, v),
+        Some(b'\'') => string::literal(src, at),
+        _ => {
+            let end = number::token_end(b, at);
+            if end == at {
+                return Err((ErrorKind::Expected("value"), at));
+            }
+            return match number::scalar(&b[at..end], v) {
+                Ok(scalar) => Ok((scalar, end)),
+                Err(kind) => Err((kind, at)),
+            };
+        },
+    };
+    s.map(|(s, end)| (Scalar::String(s), end))
+}
 
 pub(crate) struct Parser<'s, 'n, 'v, V> {
     src: &'s str,
@@ -16,6 +41,8 @@ pub(crate) struct Parser<'s, 'n, 'v, V> {
     visitor: &'v mut V,
     /// The table pairs go into: the root (`NONE`) until the first header.
     table: u32,
+    /// Where the root's first pair starts and its last pair ends.
+    root: Option<(usize, usize)>,
 }
 
 impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
@@ -34,6 +61,7 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
             index: Index::new(src, nodes),
             visitor,
             table: NONE,
+            root: None,
         }
     }
 
@@ -135,17 +163,29 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
         }
     }
 
-    pub(crate) fn document(mut self) -> Read<usize, V::Error> {
+    pub(crate) fn document(mut self) -> Read<Document<'s, 'n>, V::Error> {
         loop {
             self.ws();
             match self.peek() {
-                None => return Ok(self.index.peak() as usize),
+                None => {
+                    let used = self.index.len() as usize;
+                    let (src, version, root) = (self.src, self.options.version, self.root);
+                    let nodes = &self.index.into_nodes()[..used];
+                    return Ok(Document::new(src, version, nodes, root));
+                },
                 Some(b'#') => self.comment()?,
                 Some(b'\n' | b'\r') => {},
                 Some(b'[') => self.header()?,
                 Some(_) => {
                     let table = self.table;
+                    let start = self.pos;
                     self.pair(table, 0)?;
+                    if table == NONE {
+                        let first = self.root.map_or(start, |r| r.0);
+                        self.root = Some((first, self.pos));
+                    } else {
+                        self.index.close(table, self.pos);
+                    }
                 },
             }
             self.ws();
@@ -172,6 +212,8 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
             self.expect(b']', "]]")?;
         }
         self.define_header(path, array)?;
+        self.index.open(self.table, start);
+        self.index.close(self.table, self.pos);
         let told = if array {
             self.visitor.array_of_tables_header(path)
         } else {
@@ -199,7 +241,7 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
                     (true, false) => self.index.child(parent, &k, hash, Kind::Header)?,
                     (true, true) => {
                         let a = self.index.child(parent, &k, hash, Kind::ArrayOfTables)?;
-                        self.index.element(Some(a), at)?
+                        self.index.keyless(a, Kind::Element, at)?
                     },
                 };
                 continue;
@@ -211,7 +253,7 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
                     self.index.set_kind(n, Kind::Header);
                     n
                 },
-                (Kind::ArrayOfTables, true, true) => self.index.element(Some(n), at)?,
+                (Kind::ArrayOfTables, true, true) => self.index.keyless(n, Kind::Element, at)?,
                 (Kind::Header, true, false) => return refuse(ErrorKind::DuplicateTable),
                 _ => return refuse(ErrorKind::CannotExtend),
             };
@@ -258,39 +300,25 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
             };
         }
         Self::told(self.visitor.key(path), start)?;
-        let mark = self.index.len();
-        self.value(Some(parent), depth)?;
-        self.index.forget(mark, Some(parent));
-        Ok(())
+        self.value(parent, depth)
     }
 
-    /// A value; an inline table among them fills `owner`, or a new element.
-    fn value(&mut self, owner: Option<u32>, depth: u32) -> Read<(), V::Error> {
-        let v = self.options.version;
+    /// The value of `owner`, a key, an element or an item; an inline table
+    /// fills `owner` with its keys, an array with its items.
+    fn value(&mut self, owner: u32, depth: u32) -> Read<(), V::Error> {
         let at = self.pos;
-        let s: Result<(Str<'s>, usize), _> = match self.peek() {
-            Some(b'[') => return self.array(depth + 1),
-            Some(b'{') => return self.inline_table(owner, depth + 1),
-            Some(q @ (b'"' | b'\'')) if self.b[at..].starts_with(&[q, q, q]) => {
-                string::multiline(self.src, at, q, v)
-            },
-            Some(b'"') => string::basic(self.src, at, v),
-            Some(b'\'') => string::literal(self.src, at),
+        self.index.open(owner, at);
+        match self.peek() {
+            Some(b'[') => self.array(owner, depth + 1)?,
+            Some(b'{') => self.inline_table(owner, depth + 1)?,
             _ => {
-                let end = number::token_end(self.b, at);
-                if end == at {
-                    return Err(self.err(ErrorKind::Expected("value")));
-                }
-                let scalar = number::scalar(&self.b[at..end], v).map_err(|kind| Error {
-                    kind,
-                    at,
-                })?;
-                self.pos = end;
-                return Self::told(self.visitor.scalar(scalar), at);
+                let scalar = scalar_at(self.src, at, self.options.version);
+                let scalar = self.lift(scalar)?;
+                Self::told(self.visitor.scalar(scalar), at)?;
             },
-        };
-        let s = self.lift(s)?;
-        Self::told(self.visitor.scalar(Scalar::String(s)), at)
+        }
+        self.index.close(owner, self.pos);
+        Ok(())
     }
 
     fn deeper(&self, depth: u32) -> Read<(), V::Error> {
@@ -301,18 +329,18 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
         }
     }
 
-    fn array(&mut self, depth: u32) -> Read<(), V::Error> {
+    fn array(&mut self, owner: u32, depth: u32) -> Read<(), V::Error> {
         self.deeper(depth)?;
         Self::told(self.visitor.begin_array(), self.pos)?;
         self.pos += 1;
-        let mark = self.index.len();
         loop {
             self.blank()?;
             if self.eat(b']') {
                 break;
             }
-            self.value(None, depth)?;
-            self.index.forget(mark, None);
+            let kind = if self.peek() == Some(b'{') { Kind::Element } else { Kind::Item };
+            let item = self.index.keyless(owner, kind, self.pos)?;
+            self.value(item, depth)?;
             self.blank()?;
             if self.eat(b']') {
                 break;
@@ -322,12 +350,8 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
         Self::told(self.visitor.end_array(), self.pos - 1)
     }
 
-    fn inline_table(&mut self, owner: Option<u32>, depth: u32) -> Read<(), V::Error> {
+    fn inline_table(&mut self, table: u32, depth: u32) -> Read<(), V::Error> {
         self.deeper(depth)?;
-        let table = match owner {
-            Some(o) => o,
-            None => self.index.element(None, self.pos)?,
-        };
         Self::told(self.visitor.begin_table(), self.pos)?;
         self.pos += 1;
         let v11 = self.options.version == Version::V1_1_0;
