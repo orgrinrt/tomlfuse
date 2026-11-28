@@ -83,21 +83,92 @@ fn decimal_integer<E>(t: &[u8]) -> Result<i64, ErrorKind<E>> {
     Ok(n)
 }
 
-/// The largest float, in bytes once underscores are gone, the stack buffer
-/// decodes. 800 significant digits decide every `f64` correctly.
-const FLOAT_BUF: usize = 1024;
+/// Significant digits kept of a float written with underscores. 767 decide
+/// every `f64`, so the digits past 768 only say whether any is nonzero, which
+/// one more `1` carries.
+const SIGNIFICANT: usize = 768;
 
+/// A float token, any length. One with no underscore is what Rust's own
+/// decoder reads as it stands; one with underscores is rewritten without them
+/// into a buffer as `0.<digits>e<exponent>`, its significant digits cut at
+/// [`SIGNIFICANT`] with a sticky `1` where a nonzero digit was cut.
 fn float<E>(t: &[u8]) -> Result<f64, ErrorKind<E>> {
-    let mut buf = [0u8; FLOAT_BUF];
-    let mut n = 0;
-    for c in t.iter().filter(|c| **c != b'_') {
-        *buf.get_mut(n).ok_or(ErrorKind::FloatTooLong)? = *c;
-        n += 1;
+    let decode = |b: &[u8]| {
+        core::str::from_utf8(b)
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .ok_or(ErrorKind::InvalidValue)
+    };
+    if !t.contains(&b'_') {
+        return decode(t);
     }
-    core::str::from_utf8(&buf[..n])
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .ok_or(ErrorKind::InvalidValue)
+    let (negative, body) = match t.first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let mut buf = [0u8; SIGNIFICANT + 32];
+    let mut n = 0;
+    let mut put = |buf: &mut [u8], c: u8| {
+        buf[n] = c;
+        n += 1;
+    };
+    if negative {
+        put(&mut buf, b'-');
+    }
+    put(&mut buf, b'0');
+    put(&mut buf, b'.');
+    let (mut kept, mut sticky, mut nonzero) = (0usize, false, false);
+    let (mut fraction, mut in_exponent, mut exponent_negative) = (false, false, false);
+    // Where the point goes, in digits from the first significant one.
+    let mut shift: i64 = 0;
+    let mut exponent: i64 = 0;
+    for &c in body {
+        match c {
+            b'_' => {},
+            b'.' => fraction = true,
+            b'e' | b'E' => in_exponent = true,
+            b'+' if in_exponent => {},
+            b'-' if in_exponent => exponent_negative = true,
+            d if in_exponent => exponent = (exponent * 10 + i64::from(d - b'0')).min(1_000_000),
+            b'0' if !nonzero => shift -= i64::from(fraction),
+            d => {
+                nonzero = true;
+                shift += i64::from(!fraction);
+                if kept < SIGNIFICANT {
+                    put(&mut buf, d);
+                    kept += 1;
+                } else if d != b'0' {
+                    sticky = true;
+                }
+            },
+        }
+    }
+    if !nonzero {
+        return Ok(if negative { -0.0 } else { 0.0 });
+    }
+    if sticky {
+        put(&mut buf, b'1');
+    }
+    put(&mut buf, b'e');
+    let e = shift + if exponent_negative { -exponent } else { exponent };
+    if e < 0 {
+        put(&mut buf, b'-');
+    }
+    let mut digits = [0u8; 20];
+    let (mut m, mut d) = (e.unsigned_abs(), 0);
+    loop {
+        digits[d] = b'0' + (m % 10) as u8;
+        d += 1;
+        m /= 10;
+        if m == 0 {
+            break;
+        }
+    }
+    for &c in digits[..d].iter().rev() {
+        put(&mut buf, c);
+    }
+    decode(&buf[..n])
 }
 
 /// Decodes a whole bare value token.

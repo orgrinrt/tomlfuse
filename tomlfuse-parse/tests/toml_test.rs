@@ -12,8 +12,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use toml_test::{DecodedScalar, DecodedValue};
 use tomlfuse_parse::{
-    nodes_for, parse, Datetime, Entry, Error, Holds, KeyPath, Node, Offset, Options, Scalar,
-    Version, Visitor,
+    nodes_for, parse, Datetime, Entry, Error, ErrorKind, Holds, KeyPath, Node, Offset, Options,
+    Scalar, Version, Visitor,
 };
 
 /// Per version: valid cases passed and listed, invalid cases refused and
@@ -67,7 +67,10 @@ fn table_at<'a>(mut map: &'a mut Table, path: &[String]) -> &'a mut Table {
 
 fn insert(map: &mut Table, path: &[String], value: DecodedValue) {
     let (last, parents) = path.split_last().expect("a key path has a key");
-    table_at(map, parents).insert(last.clone(), value);
+    let held = table_at(map, parents).insert(last.clone(), value);
+    // A valid document gives a key one value; a second would merge in the
+    // map without a word.
+    assert!(held.is_none(), "the events gave {last} a value twice");
 }
 
 fn datetime(d: Datetime) -> DecodedScalar {
@@ -191,14 +194,22 @@ impl<'s> Visitor<'s> for Builder {
 /// document's own view rather than the events.
 fn from_entry(e: Entry<'_, '_>) -> DecodedValue {
     match e.holds() {
-        Holds::Table | Holds::InlineTable => DecodedValue::Table(
-            e.children()
+        Holds::Table | Holds::InlineTable => {
+            let table: Table = e
+                .children()
                 .map(|c| {
                     let name = c.key().expect("a table's child has a key").name();
                     (name.chars().collect(), from_entry(c))
                 })
-                .collect(),
-        ),
+                .collect();
+            // Two children of one name would merge in the map without a word.
+            assert_eq!(
+                table.len(),
+                e.children().count(),
+                "a table holds a name twice"
+            );
+            DecodedValue::Table(table)
+        },
         Holds::Array | Holds::ArrayOfTables => {
             DecodedValue::Array(e.children().map(from_entry).collect())
         },
@@ -268,6 +279,12 @@ fn every_case_of_every_version() {
         for (name, case) in invalid.iter().filter(|(n, _)| listed.contains(*n)) {
             it += 1;
             match catch_unwind(AssertUnwindSafe(|| read(case.fixture(), version))) {
+                // Running out of nodes or depth is the reader's limit, not the
+                // document's fault, so a refusal for either does not count.
+                Ok(Err(Error {
+                    kind: kind @ (ErrorKind::OutOfNodes | ErrorKind::TooDeep),
+                    ..
+                })) => println!("FAIL {label} {name}: refused for a limit, {kind:?}"),
                 Ok(Err(_)) => ip += 1,
                 Ok(Ok(_)) => println!("FAIL {label} {name}: accepted"),
                 Err(_) => {

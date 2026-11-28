@@ -39,15 +39,7 @@ impl<'s> Key<'s> {
 
     /// A 32-bit FNV-1a hash of the decoded name, for a quick refusal.
     pub(crate) fn hash(&self) -> u32 {
-        let mut h: u32 = 0x811C_9DC5;
-        let mut buf = [0u8; 4];
-        for c in self.name().chars() {
-            for byte in c.encode_utf8(&mut buf).as_bytes() {
-                h ^= u32::from(*byte);
-                h = h.wrapping_mul(0x0100_0193);
-            }
-        }
-        h
+        hash_name(self.name())
     }
 }
 
@@ -139,4 +131,17 @@ pub(crate) fn path<E>(s: &str, at: usize, v: Version) -> Spanned<KeyPath<'_>, E>
         }
         i = j;
     }
+}
+
+/// A 32-bit FNV-1a hash of a decoded name.
+pub(crate) fn hash_name(name: Str<'_>) -> u32 {
+    let mut h: u32 = 0x811C_9DC5;
+    let mut buf = [0u8; 4];
+    for c in name.chars() {
+        for byte in c.encode_utf8(&mut buf).as_bytes() {
+            h ^= u32::from(*byte);
+            h = h.wrapping_mul(0x0100_0193);
+        }
+    }
+    h
 }

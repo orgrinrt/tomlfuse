@@ -169,9 +169,10 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
             match self.peek() {
                 None => {
                     let used = self.index.len() as usize;
-                    let (src, version, root) = (self.src, self.options.version, self.root);
+                    let (src, version, span) = (self.src, self.options.version, self.root);
+                    let (root, steps) = (self.index.root(), self.index.steps());
                     let nodes = &self.index.into_nodes()[..used];
-                    return Ok(Document::new(src, version, nodes, root));
+                    return Ok(Document::new(src, version, nodes, span, root, steps));
                 },
                 Some(b'#') => self.comment()?,
                 Some(b'\n' | b'\r') => {},
@@ -264,6 +265,13 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
 
     /// `key = value`, into `table`.
     fn pair(&mut self, table: u32, depth: u32) -> Read<(), V::Error> {
+        let key = self.pair_head(table)?;
+        self.value(key, depth)
+    }
+
+    /// The `key =` of a pair in `table`, its nodes made; gives the key's node,
+    /// whose value follows.
+    fn pair_head(&mut self, table: u32) -> Read<u32, V::Error> {
         let start = self.pos;
         let path = key::path(self.src, start, self.options.version);
         let path = self.lift(path)?;
@@ -300,25 +308,105 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
             };
         }
         Self::told(self.visitor.key(path), start)?;
-        self.value(parent, depth)
+        Ok(parent)
     }
 
-    /// The value of `owner`, a key, an element or an item; an inline table
-    /// fills `owner` with its keys, an array with its items.
-    fn value(&mut self, owner: u32, depth: u32) -> Read<(), V::Error> {
-        let at = self.pos;
-        self.index.open(owner, at);
-        match self.peek() {
-            Some(b'[') => self.array(owner, depth + 1)?,
-            Some(b'{') => self.inline_table(owner, depth + 1)?,
-            _ => {
-                let scalar = scalar_at(self.src, at, self.options.version);
-                let scalar = self.lift(scalar)?;
-                Self::told(self.visitor.scalar(scalar), at)?;
-            },
+    /// Spaces, and under TOML 1.1 newlines and comments, between the pairs
+    /// of an inline table.
+    fn gap(&mut self) -> Read<(), V::Error> {
+        if self.options.version == Version::V1_1_0 {
+            return self.blank();
         }
-        self.index.close(owner, self.pos);
+        self.ws();
         Ok(())
+    }
+
+    /// The value of `owner`, a key, an element or an item. An array fills
+    /// its node with its items, an inline table with its keys.
+    ///
+    /// Nesting is read without recursion: the container open around each
+    /// open container is kept in that container's own node until it closes,
+    /// so the stack a read takes is the same at any depth.
+    fn value(&mut self, owner: u32, depth: u32) -> Read<(), V::Error> {
+        // The innermost container still open, `NONE` once back at `owner`'s
+        // level, and how deep the value being read is.
+        let mut open = NONE;
+        let mut depth = depth;
+        let mut target = owner;
+        loop {
+            let at = self.pos;
+            self.index.open(target, at);
+            let mut closed = match self.peek() {
+                Some(c @ (b'[' | b'{')) => {
+                    depth += 1;
+                    self.deeper(depth)?;
+                    let begun = if c == b'[' {
+                        self.visitor.begin_array()
+                    } else {
+                        self.visitor.begin_table()
+                    };
+                    Self::told(begun, at)?;
+                    self.pos += 1;
+                    self.index.set_up(target, open);
+                    open = target;
+                    false
+                },
+                _ => {
+                    let scalar = scalar_at(self.src, at, self.options.version);
+                    let scalar = self.lift(scalar)?;
+                    Self::told(self.visitor.scalar(scalar), at)?;
+                    self.index.close(target, self.pos);
+                    true
+                },
+            };
+            // After a value or an opening, carry on in the innermost open
+            // container until a value is due or `owner`'s value is done.
+            loop {
+                if open == NONE {
+                    return Ok(());
+                }
+                let array = self.index.opens_with(open) == b'[';
+                let ends = if array { b']' } else { b'}' };
+                let mut finished = false;
+                if array {
+                    self.blank()?;
+                    if self.eat(b']') {
+                        finished = true;
+                    } else if closed {
+                        self.expect(b',', ", or ]")?;
+                        self.blank()?;
+                        finished = self.eat(b']');
+                    }
+                    if !finished {
+                        let kind =
+                            if self.peek() == Some(b'{') { Kind::Element } else { Kind::Item };
+                        target = self.index.keyless(open, kind, self.pos)?;
+                        break;
+                    }
+                } else {
+                    self.gap()?;
+                    if self.eat(b'}') {
+                        finished = true;
+                    } else if closed {
+                        self.expect(b',', ", or }")?;
+                        self.gap()?;
+                        finished = self.options.version == Version::V1_1_0 && self.eat(b'}');
+                    }
+                    if !finished {
+                        target = self.pair_head(open)?;
+                        break;
+                    }
+                }
+                let ended = if array { self.visitor.end_array() } else { self.visitor.end_table() };
+                Self::told(ended, self.pos - 1)?;
+                debug_assert_eq!(self.b[self.pos - 1], ends);
+                let done = open;
+                open = self.index.up(done);
+                self.index.close(done, self.pos);
+                depth -= 1;
+                closed = true;
+            }
+        }
     }
 
     fn deeper(&self, depth: u32) -> Read<(), V::Error> {
@@ -327,56 +415,5 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
         } else {
             Ok(())
         }
-    }
-
-    fn array(&mut self, owner: u32, depth: u32) -> Read<(), V::Error> {
-        self.deeper(depth)?;
-        Self::told(self.visitor.begin_array(), self.pos)?;
-        self.pos += 1;
-        loop {
-            self.blank()?;
-            if self.eat(b']') {
-                break;
-            }
-            let kind = if self.peek() == Some(b'{') { Kind::Element } else { Kind::Item };
-            let item = self.index.keyless(owner, kind, self.pos)?;
-            self.value(item, depth)?;
-            self.blank()?;
-            if self.eat(b']') {
-                break;
-            }
-            self.expect(b',', ", or ]")?;
-        }
-        Self::told(self.visitor.end_array(), self.pos - 1)
-    }
-
-    fn inline_table(&mut self, table: u32, depth: u32) -> Read<(), V::Error> {
-        self.deeper(depth)?;
-        Self::told(self.visitor.begin_table(), self.pos)?;
-        self.pos += 1;
-        let v11 = self.options.version == Version::V1_1_0;
-        let gap = |p: &mut Self| {
-            if v11 {
-                return p.blank();
-            }
-            p.ws();
-            Ok(())
-        };
-        gap(self)?;
-        if !self.eat(b'}') {
-            loop {
-                self.pair(table, depth)?;
-                gap(self)?;
-                if self.eat(b'}') {
-                    break;
-                }
-                self.expect(b',', ", or }")?;
-                gap(self)?;
-                if v11 && self.eat(b'}') {
-                    break;
-                }
-            }
-        }
-        Self::told(self.visitor.end_table(), self.pos - 1)
     }
 }

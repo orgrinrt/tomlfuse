@@ -125,8 +125,8 @@ fn nesting_past_the_bound_is_refused() {
 }
 
 #[test]
-fn a_node_is_thirty_six_bytes() {
-    assert_eq!(size_of::<Node>(), 36);
+fn a_node_is_forty_eight_bytes() {
+    assert_eq!(size_of::<Node>(), 48);
 }
 
 /// Stops the read at the first key named `stop`, and counts the keys before.
@@ -221,4 +221,22 @@ fn an_error_says_what_and_where() {
         at: 0,
     };
     assert_eq!(e.to_string(), "the visitor's own reason at byte 0");
+}
+
+#[test]
+fn text_that_is_not_utf8_is_refused_where_it_stops_being_utf8() {
+    let mut index = [Node::EMPTY; 8];
+    let got = parse(
+        b"a = \"ok\"\nb = \"\xFF\"\n",
+        Options::new(Version::V1_1_0),
+        &mut index,
+        &mut (),
+    );
+    assert_eq!(
+        got.map(|d| d.used()),
+        Err(Error {
+            kind: ErrorKind::InvalidUtf8,
+            at: 14,
+        })
+    );
 }

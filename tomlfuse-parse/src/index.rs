@@ -3,6 +3,7 @@
 //! the text has them, each with the span of its key and of its value.
 
 use crate::key::Key;
+use crate::tree;
 use crate::{Error, ErrorKind};
 
 pub(crate) const NONE: u32 = u32::MAX;
@@ -33,7 +34,7 @@ pub(crate) enum Kind {
 ///
 /// The caller makes the slice and fills it with [`Node::EMPTY`];
 /// [`nodes_for`](crate::nodes_for) of the text's length is always enough. A
-/// node is 36 bytes, and what it holds is the reader's own; a
+/// node is 48 bytes, and what it holds is the reader's own; a
 /// [`Document`](crate::Document) reads it.
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
@@ -45,6 +46,12 @@ pub struct Node {
     pub(crate) value_start: u32,
     pub(crate) value_end: u32,
     pub(crate) hash: u32,
+    /// The root of the search tree over this node's keyed children.
+    pub(crate) tree: u32,
+    /// This node's children in its parent's search tree.
+    pub(crate) left: u32,
+    pub(crate) right: u32,
+    pub(crate) level: u8,
     pub(crate) kind: Kind,
 }
 
@@ -59,16 +66,29 @@ impl Node {
         value_start: NONE,
         value_end: NONE,
         hash: 0,
+        tree: NONE,
+        left: NONE,
+        right: NONE,
+        level: 0,
         kind: Kind::Value,
     };
+}
+
+/// The root table's own links, which no node holds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Root {
+    pub(crate) first: u32,
+    pub(crate) last: u32,
+    pub(crate) tree: u32,
 }
 
 pub(crate) struct Index<'s, 'n> {
     src: &'s str,
     nodes: &'n mut [Node],
     len: u32,
-    root_first: u32,
-    root_last: u32,
+    root: Root,
+    /// Key comparisons the lookups and insertions have made.
+    steps: u64,
 }
 
 impl<'s, 'n> Index<'s, 'n> {
@@ -77,13 +97,25 @@ impl<'s, 'n> Index<'s, 'n> {
             src,
             nodes,
             len: 0,
-            root_first: NONE,
-            root_last: NONE,
+            root: Root {
+                first: NONE,
+                last: NONE,
+                tree: NONE,
+            },
+            steps: 0,
         }
     }
 
     pub(crate) const fn len(&self) -> u32 {
         self.len
+    }
+
+    pub(crate) const fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    pub(crate) const fn root(&self) -> Root {
+        self.root
     }
 
     pub(crate) fn into_nodes(self) -> &'n mut [Node] {
@@ -114,28 +146,38 @@ impl<'s, 'n> Index<'s, 'n> {
         self.nodes[n as usize].value_end = at as u32;
     }
 
-    fn first(&self, parent: u32) -> u32 {
+    /// The container open around `n` while `n` itself is open, kept in its
+    /// end until its end is known.
+    pub(crate) fn set_up(&mut self, n: u32, up: u32) {
+        self.nodes[n as usize].value_end = up;
+    }
+
+    pub(crate) fn up(&self, n: u32) -> u32 {
+        self.nodes[n as usize].value_end
+    }
+
+    /// The first byte of the value of `n`, which says what container it is.
+    pub(crate) fn opens_with(&self, n: u32) -> u8 {
+        self.src.as_bytes()[self.nodes[n as usize].value_start as usize]
+    }
+
+    fn tree_of(&self, parent: u32) -> u32 {
         if parent == NONE {
-            self.root_first
+            self.root.tree
         } else {
-            self.nodes[parent as usize].first_child
+            self.nodes[parent as usize].tree
         }
     }
 
     /// The child of `parent` (`NONE` for the root) named `key`.
-    pub(crate) fn find(&self, parent: u32, key: &Key<'_>, hash: u32) -> Option<u32> {
-        let mut n = self.first(parent);
-        while n != NONE {
-            let node = &self.nodes[n as usize];
-            if node.hash == hash && node.key_end > node.key_start {
-                let name = Key::new(&self.src[node.key_start as usize..node.key_end as usize]);
-                if name.same_name(key) {
-                    return Some(n);
-                }
-            }
-            n = node.next_sibling;
-        }
-        None
+    pub(crate) fn find(&mut self, parent: u32, key: &Key<'_>, hash: u32) -> Option<u32> {
+        let keys = tree::Keys {
+            src: self.src,
+            nodes: self.nodes,
+        };
+        let (found, steps) = keys.find(self.tree_of(parent), key.name(), key.raw(), hash);
+        self.steps += u64::from(steps);
+        found
     }
 
     /// `node` as the last child of `parent` (`NONE` for the root).
@@ -148,13 +190,13 @@ impl<'s, 'n> Index<'s, 'n> {
         *slot = node;
         self.len += 1;
         let last = if parent == NONE {
-            self.root_last
+            self.root.last
         } else {
             self.nodes[parent as usize].last_child
         };
         if last == NONE {
             if parent == NONE {
-                self.root_first = n;
+                self.root.first = n;
             } else {
                 self.nodes[parent as usize].first_child = n;
             }
@@ -162,14 +204,15 @@ impl<'s, 'n> Index<'s, 'n> {
             self.nodes[last as usize].next_sibling = n;
         }
         if parent == NONE {
-            self.root_last = n;
+            self.root.last = n;
         } else {
             self.nodes[parent as usize].last_child = n;
         }
         Ok(n)
     }
 
-    /// A new child of `parent` named `key`, where `key` lies in the text.
+    /// A new child of `parent` named `key`, where `key` lies in the text and
+    /// `parent` holds no child of that name.
     pub(crate) fn child<E>(
         &mut self,
         parent: u32,
@@ -185,7 +228,15 @@ impl<'s, 'n> Index<'s, 'n> {
             kind,
             ..Node::EMPTY
         };
-        self.append(parent, node, start)
+        let n = self.append(parent, node, start)?;
+        let (root, steps) = tree::insert(self.src, self.nodes, self.tree_of(parent), n);
+        self.steps += u64::from(steps);
+        if parent == NONE {
+            self.root.tree = root;
+        } else {
+            self.nodes[parent as usize].tree = root;
+        }
+        Ok(n)
     }
 
     /// A new keyless child of `parent`: an element or an item.

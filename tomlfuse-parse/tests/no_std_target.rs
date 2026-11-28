@@ -1,16 +1,22 @@
-//! This crate builds for a target that has no `std` at all.
+//! This crate builds and links into a program for a target that has neither
+//! `std` nor an allocator.
 //!
 //! `#![no_std]` on the crate says it does not ask for `std`; building on the
-//! host proves nothing, because `std` is there to be reached anyway. So a
-//! consumer crate is written out that reads a document through this one, and
-//! it is built for `thumbv7em-none-eabihf`, which ships `core` and nothing
-//! else. The consumer monomorphises `parse` with a visitor of its own, so the
-//! generic code is built for that target too, not only the parts that are
-//! compiled ahead.
+//! host proves nothing, because `std` is there to be reached anyway. And
+//! `thumbv7em-none-eabihf` ships `core` and `alloc`, so a library that took
+//! `alloc` would still build for it. So a consumer program is written out, a
+//! `#![no_std]`, `#![no_main]` binary with its own panic handler and no global
+//! allocator, that reads a document through this crate, and it is built and
+//! linked for that target. A program with `alloc` in its graph and no
+//! allocator does not link, so this one linking says nothing in the graph
+//! allocates. The consumer monomorphises `parse` with a visitor of its own, so
+//! the generic code is built for that target too.
 //!
-//! The control is the same consumer naming `std`, which has to fail. If it
-//! builds, the target has a `std` after all and the first case proves nothing.
-//! The target is listed in `rust-toolchain.toml`, so rustup installs it.
+//! Two controls: the same program naming `std`, and the same program taking a
+//! `Vec` from `alloc`. Each has to fail, the first for `std` being absent and
+//! the second for having no allocator; if either builds, the first case proves
+//! nothing. The target is listed in `rust-toolchain.toml`, so rustup installs
+//! it.
 
 use std::fs;
 use std::path::Path;
@@ -20,8 +26,9 @@ const TARGET: &str = "thumbv7em-none-eabihf";
 
 /// Reads a document with a visitor of its own, allocating nothing.
 const CONSUMER: &str = r#"#![no_std]
+#![no_main]
 
-use tomlfuse_parse::{parse, Node, Options, Scalar, Version, Visitor};
+use tomlfuse_parse::{nodes_for, parse, Node, Options, Scalar, Version, Visitor};
 
 struct Sum(i64);
 
@@ -40,11 +47,26 @@ impl<'s> Visitor<'s> for Sum {
     }
 }
 
-pub fn sum(text: &[u8]) -> Option<i64> {
-    let mut nodes = [Node::EMPTY; 32];
+const TEXT: &[u8] = b"a = 1\n[t]\nb = [2, 3]\nc = { d = 4 }\n";
+
+fn sum(text: &[u8]) -> Option<i64> {
+    let mut nodes = [Node::EMPTY; nodes_for(TEXT.len())];
     let mut sum = Sum(0);
-    parse(text, Options::new(Version::V1_1_0), &mut nodes, &mut sum).ok()?;
+    let doc = parse(text, Options::new(Version::V1_1_0), &mut nodes, &mut sum).ok()?;
+    let _ = doc.get(["t", "c", "d"])?.scalar()?;
     Some(sum.0)
+}
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    loop {}
+}
+
+#[no_mangle]
+pub extern "C" fn _start() -> ! {
+    let got = sum(core::hint::black_box(TEXT));
+    core::hint::black_box(got);
+    loop {}
 }
 "#;
 
@@ -74,7 +96,7 @@ path = "{crate_dir}"
         ),
     )
     .expect("the consumer manifest");
-    fs::write(root.join("src/lib.rs"), body).expect("the consumer source");
+    fs::write(root.join("src/main.rs"), body).expect("the consumer source");
     let output = Command::new(env!("CARGO"))
         .args(["build", "--quiet", "--target", TARGET])
         .current_dir(&root)
@@ -90,9 +112,12 @@ path = "{crate_dir}"
 }
 
 #[test]
-fn a_consumer_builds_for_a_target_with_no_std() {
+fn a_program_builds_and_links_for_a_target_with_no_std_and_no_allocator() {
     let (ok, stderr) = builds("parse_no_std", CONSUMER);
-    assert!(ok, "the consumer failed to build for {TARGET}:\n{stderr}");
+    assert!(
+        ok,
+        "the program failed to build or link for {TARGET}:\n{stderr}"
+    );
 }
 
 #[test]
@@ -107,5 +132,24 @@ fn the_target_really_has_no_std() {
     assert!(
         stderr.contains("can't find crate for `std`"),
         "the control failed for some reason other than `std` being absent:\n{stderr}"
+    );
+}
+
+#[test]
+fn a_program_that_takes_alloc_does_not_link_without_an_allocator() {
+    let body = CONSUMER.replace(
+        "    core::hint::black_box(got);\n",
+        "    core::hint::black_box(got);\n    let v: alloc::vec::Vec<u8> = alloc::vec::Vec::with_capacity(core::hint::black_box(8));\n    core::hint::black_box(v);\n",
+    ) + "\nextern crate alloc;\n";
+    assert_ne!(body, CONSUMER, "the control's edit found its place");
+    let (ok, stderr) = builds("parse_no_std_alloc_control", &body);
+    assert!(
+        !ok,
+        "the control took `alloc` and linked for {TARGET} with no allocator, so linking \
+         proves nothing about allocation"
+    );
+    assert!(
+        stderr.contains("no global memory allocator found"),
+        "the control failed for some reason other than having no allocator:\n{stderr}"
     );
 }

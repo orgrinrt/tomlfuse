@@ -3,10 +3,11 @@
 
 use core::ops::Range;
 
-use crate::index::{Kind, NONE};
-use crate::key::Key;
+use crate::index::{Kind, Root, NONE};
+use crate::key::{hash_name, Key};
 use crate::parser::scalar_at;
 use crate::string::{Str, StrKind};
+use crate::tree::Keys;
 use crate::{Node, Scalar, Version};
 
 /// A document as [`parse`](crate::parse) read it: the text and the filled
@@ -19,7 +20,9 @@ pub struct Document<'s, 'n> {
     src: &'s str,
     version: Version,
     nodes: &'n [Node],
-    root: Option<(usize, usize)>,
+    span: Option<(usize, usize)>,
+    root: Root,
+    steps: u64,
 }
 
 /// What an entry of a document holds.
@@ -58,13 +61,17 @@ impl<'s, 'n> Document<'s, 'n> {
         src: &'s str,
         version: Version,
         nodes: &'n [Node],
-        root: Option<(usize, usize)>,
+        span: Option<(usize, usize)>,
+        root: Root,
+        steps: u64,
     ) -> Self {
         Self {
             src,
             version,
             nodes,
+            span,
             root,
+            steps,
         }
     }
 
@@ -78,12 +85,28 @@ impl<'s, 'n> Document<'s, 'n> {
         self.nodes.len()
     }
 
+    /// How many comparisons of one key with another the read made, finding
+    /// and placing every key. Each table keeps its keys in a balanced search
+    /// tree, so a table of `n` keys costs at most about `2 log2(n + 1)` per
+    /// key whatever the keys are, and a read's total is bounded by the
+    /// document's size times that.
+    pub const fn key_comparisons(&self) -> u64 {
+        self.steps
+    }
+
     /// The root table.
     pub const fn root(&self) -> Entry<'s, 'n> {
         Entry {
             doc: *self,
             n: NONE,
         }
+    }
+
+    /// The entry a path of names leads to from the root, each name compared
+    /// as decoded, so a name holding a dot is one segment: `["a.b", "c"]` is
+    /// `"a.b".c`.
+    pub fn get<'p>(&self, path: impl IntoIterator<Item = &'p str>) -> Option<Entry<'s, 'n>> {
+        self.root().get(path)
     }
 
     fn node(&self, n: u32) -> &'n Node {
@@ -120,7 +143,7 @@ impl<'s, 'n> Entry<'s, 'n> {
     /// array of tables, and a root with no pairs have none.
     pub fn value_span(&self) -> Option<Range<usize>> {
         let Some(node) = self.node() else {
-            return self.doc.root.map(|(a, b)| a..b);
+            return self.doc.span.map(|(a, b)| a..b);
         };
         (node.value_start != NONE).then_some(node.value_start as usize..node.value_end as usize)
     }
@@ -164,10 +187,7 @@ impl<'s, 'n> Entry<'s, 'n> {
     pub fn children(&self) -> Children<'s, 'n> {
         let next = match self.node() {
             Some(node) => node.first_child,
-            // The first node a read makes is always a key or a header of the
-            // root.
-            None if self.doc.nodes.is_empty() => NONE,
-            None => 0,
+            None => self.doc.root.first,
         };
         Children {
             doc: self.doc,
@@ -176,11 +196,31 @@ impl<'s, 'n> Entry<'s, 'n> {
     }
 
     /// The child named `name`, compared as decoded, so `"a b" = 1` is the
-    /// child `a b`.
+    /// child `a b`. Found through the table's search tree, in a number of
+    /// comparisons logarithmic in its keys.
     pub fn child(&self, name: &str) -> Option<Entry<'s, 'n>> {
+        let tree = match self.node() {
+            Some(node) => node.tree,
+            None => self.doc.root.tree,
+        };
         let wanted = Str::new(name, StrKind::Literal);
-        self.children()
-            .find(|c| c.key().is_some_and(|k| k.name().eq_decoded(&wanted)))
+        let keys = Keys {
+            src: self.doc.src,
+            nodes: self.doc.nodes,
+        };
+        // No key in the text is written as nothing, so an empty spelling
+        // never settles a comparison and every one goes by the decoded name.
+        let (found, _) = keys.find(tree, wanted, "", hash_name(wanted));
+        found.map(|n| Entry {
+            doc: self.doc,
+            n,
+        })
+    }
+
+    /// The entry a path of names leads to from this one, each name compared
+    /// as decoded.
+    pub fn get<'p>(&self, path: impl IntoIterator<Item = &'p str>) -> Option<Entry<'s, 'n>> {
+        path.into_iter().try_fold(*self, |e, name| e.child(name))
     }
 }
 

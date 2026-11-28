@@ -10,6 +10,7 @@ mod key;
 mod number;
 mod parser;
 mod string;
+mod tree;
 
 use core::convert::Infallible;
 use core::fmt;
@@ -40,9 +41,9 @@ pub enum Version {
 pub struct Options {
     /// The specification the document is read against.
     pub version: Version,
-    /// How deep arrays and inline tables may nest. Each level is one frame
-    /// of the reader's own recursion on the call stack, so this is also the
-    /// bound on how much stack a read takes.
+    /// How deep arrays and inline tables may nest. Nesting is read without
+    /// recursion, so this bounds the document and not the stack: a read takes
+    /// the same stack at any depth.
     pub max_depth: u32,
 }
 
@@ -174,9 +175,6 @@ pub enum ErrorKind<E = Infallible> {
     InvalidValue,
     /// An integer outside the signed 64-bit range.
     IntegerOverflow,
-    /// A float with more digits than the decoder's stack buffer holds,
-    /// which is 1024 bytes once underscores are taken out.
-    FloatTooLong,
     /// A date or time that is malformed or out of range.
     InvalidDatetime,
     /// A key given a value twice in one table.
@@ -190,7 +188,11 @@ pub enum ErrorKind<E = Infallible> {
     CannotExtend,
     /// Arrays and inline tables nest deeper than [`Options::max_depth`].
     TooDeep,
-    /// The index slice is full. [`nodes_for`] gives a size that always holds.
+    /// The index slice is full. It carries no size: a read that stops here
+    /// has not seen the rest of the text, so it cannot say how many nodes the
+    /// whole document takes. The size that always holds is known before the
+    /// read, [`nodes_for`] of the text's length, and a caller sizes the index
+    /// from that.
     OutOfNodes,
     /// The visitor stopped the read.
     Visitor(E),
@@ -211,7 +213,6 @@ impl<E: fmt::Display> fmt::Display for ErrorKind<E> {
             },
             Self::InvalidValue => f.write_str("not a TOML value"),
             Self::IntegerOverflow => f.write_str("an integer outside the 64-bit range"),
-            Self::FloatTooLong => f.write_str("a float too long to decode"),
             Self::InvalidDatetime => f.write_str("a malformed or out of range date or time"),
             Self::DuplicateKey => f.write_str("a key defined twice"),
             Self::DuplicateTable => f.write_str("a table defined twice"),
@@ -268,11 +269,28 @@ pub fn parse<'s, 'n, V: Visitor<'s>>(
             });
         },
     };
-    if src.len() >= u32::MAX as usize {
+    if too_long(src.len()) {
         return Err(Error {
             kind: ErrorKind::TooLong,
             at: 0,
         });
     }
     parser::Parser::new(src, options, nodes, visitor).document()
+}
+
+/// Whether a text is too long for the index's 32-bit offsets.
+const fn too_long(len: usize) -> bool {
+    len >= u32::MAX as usize
+}
+
+#[cfg(test)]
+mod tests {
+    // A text of 4 GiB cannot be made in a test, so the bound is held here,
+    // on the one function `parse` asks.
+    #[test]
+    fn a_text_is_too_long_from_the_last_offset_the_index_cannot_name() {
+        assert!(!super::too_long(u32::MAX as usize - 1));
+        assert!(super::too_long(u32::MAX as usize));
+        assert!(super::too_long(usize::MAX));
+    }
 }

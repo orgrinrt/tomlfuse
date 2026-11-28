@@ -17,13 +17,8 @@ fn read<'s, 'n>(text: &'s str, nodes: &'n mut Vec<Node>) -> Document<'s, 'n> {
 }
 
 fn at<'s, 'n>(doc: &Document<'s, 'n>, path: &[&str]) -> Entry<'s, 'n> {
-    let mut e = doc.root();
-    for name in path {
-        e = e
-            .child(name)
-            .unwrap_or_else(|| panic!("no {name} in {path:?}"));
-    }
-    e
+    doc.get(path.iter().copied())
+        .unwrap_or_else(|| panic!("no {path:?}"))
 }
 
 fn keys(e: Entry<'_, '_>) -> Vec<String> {
@@ -153,4 +148,41 @@ fn an_empty_document_has_a_root_with_no_children_and_no_span() {
     assert_eq!(doc.root().children().count(), 0);
     assert_eq!(doc.root().value_span(), None);
     assert_eq!(doc.used(), 0);
+}
+
+#[test]
+fn a_path_of_names_is_looked_up_whole_and_a_name_may_hold_a_dot() {
+    let mut n = Vec::new();
+    let doc = read("\"a.b\".c = 1\na.b.c = 2\n[t.'x.y']\nz = 3\n", &mut n);
+    assert_eq!(
+        doc.get(["a.b", "c"]).and_then(|e| e.scalar()),
+        Some(Scalar::Integer(1))
+    );
+    assert_eq!(
+        doc.get(["a", "b", "c"]).and_then(|e| e.scalar()),
+        Some(Scalar::Integer(2))
+    );
+    let t = doc.get(["t"]).expect("t");
+    assert_eq!(
+        t.get(["x.y", "z"]).and_then(|e| e.scalar()),
+        Some(Scalar::Integer(3))
+    );
+    assert!(doc.get(["a.b.c"]).is_none());
+    assert!(doc.get(["t", "x", "y"]).is_none());
+    // The empty path is where it starts.
+    assert_eq!(t.get([]).and_then(|e| e.key()).map(|k| k.raw()), Some("t"));
+}
+
+#[test]
+fn a_name_that_looks_quoted_is_looked_up_as_written_not_unquoted() {
+    let mut n = Vec::new();
+    let doc = read("'\"q\"' = 1\nq = 2\n", &mut n);
+    assert_eq!(
+        doc.get(["\"q\""]).and_then(|e| e.scalar()),
+        Some(Scalar::Integer(1))
+    );
+    assert_eq!(
+        doc.get(["q"]).and_then(|e| e.scalar()),
+        Some(Scalar::Integer(2))
+    );
 }
