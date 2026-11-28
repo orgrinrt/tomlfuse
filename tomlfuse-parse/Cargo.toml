@@ -23,9 +23,9 @@ toml-test-data = "=2.14.1"
 toml-test = "=2.1.0"
 
 [lints.rust]
-# Set only by tests/broken_on_purpose.rs, tests/msrv.rs and tests/no_std_target.rs, each on
-# a build of its own, to show the suite notices a fault. A build that does not pass
-# `--cfg tomlfuse_parse_fault` has no fault in it.
+# Set only by tests/broken_on_purpose.rs, tests/colliding_keys.rs, tests/msrv.rs and
+# tests/no_std_target.rs, each on a build of its own, to show the suite notices a
+# fault. A build that does not pass `--cfg tomlfuse_parse_fault` has no fault in it.
 unexpected_cfgs = { level = "warn", check-cfg = [
-    'cfg(tomlfuse_parse_fault, values("duplicate_key", "newline_escape", "feature_gate", "alloc"))',
+    'cfg(tomlfuse_parse_fault, values("duplicate_key", "newline_escape", "feature_gate", "alloc", "hash_tie"))',
 ] }

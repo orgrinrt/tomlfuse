@@ -66,3 +66,47 @@ fn a_duplicate_of_a_colliding_name_is_still_refused() {
         assert_eq!(read(&text), Err(ErrorKind::DuplicateKey), "{text}");
     }
 }
+
+/// The pair above collides only while this file's hash is the crate's. So the
+/// test is run again on a build whose fault takes two names of one hash for
+/// one name, and has to fail there: were the hashes apart, the pair would not
+/// collide in the crate, the tie would never be settled by the names, and the
+/// faulty build would pass.
+#[test]
+fn the_pair_meets_the_tie_in_the_crate() {
+    let target = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .parent()
+        .expect("the tmp directory sits under the target directory")
+        .join("broken-on-purpose")
+        .join("hash_tie");
+    let output = std::process::Command::new(env!("CARGO"))
+        .args([
+            "test",
+            "--quiet",
+            "--manifest-path",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
+            "--test",
+            "colliding_keys",
+            "--",
+            "--exact",
+            "two_names_of_one_hash_are_both_kept_and_found",
+        ])
+        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_ENCODED_RUSTFLAGS", "--cfg\x1ftomlfuse_parse_fault=\"hash_tie\"")
+        .env_remove("RUSTFLAGS")
+        .output()
+        .expect("cargo runs");
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !output.status.success(),
+        "the colliding pair passed with `hash_tie` in the crate:\n{printed}"
+    );
+    assert!(
+        printed.contains("DuplicateKey"),
+        "the faulty build failed, but not by refusing the pair:\n{printed}"
+    );
+}

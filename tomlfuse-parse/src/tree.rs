@@ -31,6 +31,13 @@ fn key_of<'s>(src: &'s str, node: &Node) -> Key<'s> {
 /// equal spelling without decoding.
 fn order(src: &str, nodes: &[Node], hash: u32, name: Str<'_>, raw: &str, n: u32) -> Ordering {
     let node = &nodes[n as usize];
+    // The fault takes two names with one hash for one name, so a pair that
+    // collides is refused as a duplicate.
+    #[cfg(tomlfuse_parse_fault = "hash_tie")]
+    let _ = (src, &name, raw);
+    #[cfg(tomlfuse_parse_fault = "hash_tie")]
+    return hash.cmp(&node.hash);
+    #[cfg(not(tomlfuse_parse_fault = "hash_tie"))]
     hash.cmp(&node.hash).then_with(|| {
         let other = key_of(src, node);
         if raw == other.raw() {
