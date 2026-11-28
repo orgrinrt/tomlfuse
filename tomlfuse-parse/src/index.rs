@@ -37,9 +37,8 @@ pub(crate) enum Kind {
 /// The caller lends the slots through a [`Lend`](crate::Lend), in any state:
 /// a read writes every slot before it reads one, and [`Node::EMPTY`] is only a
 /// value to make them with. [`nodes_for`](crate::nodes_for) of the text's
-/// length is always enough. A
-/// node is 48 bytes, and what it holds is the reader's own; a
-/// [`Document`](crate::Document) reads it.
+/// length is always enough. A node is 48 bytes, and what it holds is the
+/// reader's own; a [`Document`](crate::Document) reads it.
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
     pub(crate) first_child: u32,
@@ -76,6 +75,13 @@ impl Node {
         level: 0,
         kind: Kind::Value,
     };
+}
+
+impl Default for Node {
+    /// [`Node::EMPTY`], so storage of nodes made by `Default` is a lend too.
+    fn default() -> Self {
+        Node::EMPTY
+    }
 }
 
 /// The root table's own links, which no node holds.
