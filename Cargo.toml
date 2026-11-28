@@ -14,7 +14,7 @@ Bind toml fields into properly typed build-time constants with flexible patterns
 license = "MPL-2.0"
 readme = "README.md"
 keywords = ["toml", "build-time", "constant", "proc-macro"]
-exclude = [".idea/", "target/"]
+exclude = [".idea/", "target/", "notes/"]
 categories = ["development-tools", "config"]
 documentation = "https://docs.rs/tomlfuse"
 homepage = "https://github.com/orgrinrt/tomlfuse"
