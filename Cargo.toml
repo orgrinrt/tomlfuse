@@ -21,7 +21,7 @@ homepage = "https://github.com/orgrinrt/tomlfuse"
 repository = "https://github.com/orgrinrt/tomlfuse"
 
 [workspace]
-members = ["tomlfuse-core"]
+members = ["tomlfuse-core", "tomlfuse-parse"]
 
 [workspace.metadata]
 # Read by tests/integration_test_workspace.rs, which had no workspace to read before this.
