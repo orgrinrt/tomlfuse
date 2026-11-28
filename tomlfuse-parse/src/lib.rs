@@ -4,7 +4,8 @@
 #![warn(missing_docs)]
 // Fault arms, compiled only under `--cfg tomlfuse_parse_fault`, which a few
 // tests pass on builds of their own to show they notice: a feature gate the
-// oldest supported Rust refuses, and the library taking an allocator.
+// oldest supported Rust refuses, the library taking an allocator, and two
+// names with one hash taken for one name.
 #![cfg_attr(tomlfuse_parse_fault = "feature_gate", feature(never_type))]
 
 #[cfg(tomlfuse_parse_fault = "alloc")]
