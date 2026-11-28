@@ -4,7 +4,7 @@
 use core::ops::Range;
 
 use crate::index::{Kind, Root, NONE};
-use crate::key::{hash_name, Key};
+use crate::key::{hash_name, Key, KeyPath};
 use crate::parser::scalar_at;
 use crate::string::{Str, StrKind};
 use crate::tree::Keys;
@@ -114,6 +114,12 @@ impl<'s, 'n> Document<'s, 'n> {
         self.root().get(path)
     }
 
+    /// The entry a dotted key leads to from the root, each key compared as
+    /// decoded, so a quoted key holding a dot is one segment: `"a.b".c`.
+    pub fn lookup(&self, path: KeyPath<'_>) -> Option<Entry<'s, 'n>> {
+        self.root().lookup(path)
+    }
+
     fn node(&self, n: u32) -> &'n Node {
         &self.nodes[n as usize]
     }
@@ -204,18 +210,30 @@ impl<'s, 'n> Entry<'s, 'n> {
     /// child `a b`. Found through the table's search tree, in a number of
     /// comparisons logarithmic in its keys.
     pub fn child(&self, name: &str) -> Option<Entry<'s, 'n>> {
+        let wanted = Str::new(name, StrKind::Literal);
+        // No key in the text is written as nothing, so an empty spelling
+        // never settles a comparison and every one goes by the decoded name.
+        self.named(wanted, "", hash_name(wanted))
+    }
+
+    /// The child the key `key` names, compared as decoded; its spelling
+    /// settles a comparison with a key spelled the same in the text.
+    fn child_by_key(&self, key: &Key<'_>) -> Option<Entry<'s, 'n>> {
+        self.named(key.name(), key.raw(), key.hash())
+    }
+
+    /// The child of decoded name `name`, spelled `raw`, through the table's
+    /// search tree.
+    fn named(&self, name: Str<'_>, raw: &str, hash: u32) -> Option<Entry<'s, 'n>> {
         let tree = match self.node() {
             Some(node) => node.tree,
             None => self.doc.root.tree,
         };
-        let wanted = Str::new(name, StrKind::Literal);
         let keys = Keys {
             src: self.doc.src,
             nodes: self.doc.nodes,
         };
-        // No key in the text is written as nothing, so an empty spelling
-        // never settles a comparison and every one goes by the decoded name.
-        let (found, _) = keys.find(tree, wanted, "", hash_name(wanted));
+        let (found, _) = keys.find(tree, name, raw, hash);
         found.map(|n| Entry {
             doc: self.doc,
             n,
@@ -226,6 +244,12 @@ impl<'s, 'n> Entry<'s, 'n> {
     /// as decoded.
     pub fn get<'p>(&self, path: impl IntoIterator<Item = &'p str>) -> Option<Entry<'s, 'n>> {
         path.into_iter().try_fold(*self, |e, name| e.child(name))
+    }
+
+    /// The entry a dotted key leads to from this one, each key compared as
+    /// decoded: `t."u v"` is the child `u v` of the child `t`.
+    pub fn lookup(&self, path: KeyPath<'_>) -> Option<Entry<'s, 'n>> {
+        path.keys().try_fold(*self, |e, key| e.child_by_key(&key))
     }
 }
 

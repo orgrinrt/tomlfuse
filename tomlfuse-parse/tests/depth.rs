@@ -13,7 +13,7 @@ fn read(text: &str, max_depth: u32) -> Result<usize, ErrorKind> {
     let mut nodes = vec![Node::EMPTY; nodes_for(text.len())];
     let mut options = Options::new(Version::V1_1_0);
     options.max_depth = max_depth;
-    parse(text.as_bytes(), options, &mut nodes, &mut ())
+    parse(text.as_bytes(), options, &mut nodes[..], &mut ())
         .map(|d| d.used())
         .map_err(|e| e.kind)
 }

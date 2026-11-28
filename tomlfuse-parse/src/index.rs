@@ -2,6 +2,8 @@
 //! node per table, key and array item, linked parent to children in the order
 //! the text has them, each with the span of its key and of its value.
 
+use notko::lend::Exhausted;
+
 use crate::key::Key;
 use crate::tree;
 use crate::{Error, ErrorKind};
@@ -32,8 +34,10 @@ pub(crate) enum Kind {
 
 /// One slot of the index [`parse`](crate::parse) keeps of a document.
 ///
-/// The caller makes the slice and fills it with [`Node::EMPTY`];
-/// [`nodes_for`](crate::nodes_for) of the text's length is always enough. A
+/// The caller lends the slots through a [`Lend`](crate::Lend), in any state:
+/// a read writes every slot before it reads one, and [`Node::EMPTY`] is only a
+/// value to make them with. [`nodes_for`](crate::nodes_for) of the text's
+/// length is always enough. A
 /// node is 48 bytes, and what it holds is the reader's own; a
 /// [`Document`](crate::Document) reads it.
 #[derive(Clone, Copy, Debug)]
@@ -56,7 +60,7 @@ pub struct Node {
 }
 
 impl Node {
-    /// An unused slot.
+    /// A slot holding nothing, to make a lend of nodes with.
     pub const EMPTY: Node = Node {
         first_child: NONE,
         next_sibling: NONE,
@@ -183,8 +187,14 @@ impl<'s, 'n> Index<'s, 'n> {
     /// `node` as the last child of `parent` (`NONE` for the root).
     fn append<E>(&mut self, parent: u32, node: Node, at: usize) -> Result<u32, Error<E>> {
         let n = self.len;
+        // The read stops here and has not seen the rest of the text, so one
+        // more node than the lend held is all it knows it wanted.
+        let had = self.nodes.len();
         let slot = self.nodes.get_mut(n as usize).ok_or(Error {
-            kind: ErrorKind::OutOfNodes,
+            kind: ErrorKind::Exhausted(Exhausted {
+                wanted: had + 1,
+                had,
+            }),
             at,
         })?;
         *slot = node;

@@ -23,6 +23,8 @@ mod tree;
 use core::convert::Infallible;
 use core::fmt;
 
+pub use notko::lend::{Exhausted, Lend};
+
 pub use datetime::{Date, Datetime, Offset, Time};
 pub use document::{Children, Document, Entry, Holds};
 pub use index::Node;
@@ -196,12 +198,12 @@ pub enum ErrorKind<E = Infallible> {
     CannotExtend,
     /// Arrays and inline tables nest deeper than [`Options::max_depth`].
     TooDeep,
-    /// The index slice is full. It carries no size: a read that stops here
-    /// has not seen the rest of the text, so it cannot say how many nodes the
-    /// whole document takes. The size that always holds is known before the
-    /// read, [`nodes_for`] of the text's length, and a caller sizes the index
-    /// from that.
-    OutOfNodes,
+    /// The lent index is full. A read that stops here has not seen the rest
+    /// of the text, so `wanted` is one more than the lend `had`, the least it
+    /// is known to want, and not what the whole document takes. The size
+    /// that always holds is known before the read, [`nodes_for`] of the
+    /// text's length.
+    Exhausted(Exhausted),
     /// The visitor stopped the read.
     Visitor(E),
 }
@@ -226,7 +228,11 @@ impl<E: fmt::Display> fmt::Display for ErrorKind<E> {
             Self::DuplicateTable => f.write_str("a table defined twice"),
             Self::CannotExtend => f.write_str("a key path through something it may not extend"),
             Self::TooDeep => f.write_str("arrays and inline tables nested too deep"),
-            Self::OutOfNodes => f.write_str("the index is full"),
+            Self::Exhausted(e) => write!(
+                f,
+                "the index is full at {} nodes, and wants at least {}",
+                e.had, e.wanted
+            ),
             Self::Visitor(e) => e.fmt(f),
         }
     }
@@ -254,22 +260,28 @@ pub const fn nodes_for(len: usize) -> usize {
 /// Reads `text` against `options`, telling `visitor` what it says, and gives
 /// back the [`Document`] it read.
 ///
-/// `nodes` is the index: every key, table, element and array item of the
+/// `nodes` lends the index: every key, table, element and array item of the
 /// document, with the span of each key and value, which the checks read for
-/// a key or a table defined twice and the [`Document`] reads afterwards. Its
-/// size bounds the document: [`nodes_for`] of the text's length always
-/// suffices, and a smaller slice suffices for most documents; when it does
-/// not, the read stops with [`ErrorKind::OutOfNodes`].
+/// a key or a table defined twice and the [`Document`] reads afterwards. Any
+/// [`Lend`] of nodes will do, an array, a slice, or storage of the caller's
+/// own, whatever an earlier read left in it: every slot is written before it
+/// is read. Its size bounds the document:
+/// [`nodes_for`] of the text's length always suffices, and a smaller lend
+/// suffices for most documents; when it does not, the read stops with
+/// [`ErrorKind::Exhausted`].
 ///
 /// A leading byte order mark is skipped. Nothing is allocated.
-pub fn parse<'s, 'n, V: Visitor<'s>>(
+pub fn parse<'s, 'n, L: Lend<Node> + ?Sized, V: Visitor<'s>>(
     text: &'s [u8],
     options: Options,
-    nodes: &'n mut [Node],
+    nodes: &'n mut L,
     visitor: &mut V,
 ) -> Result<Document<'s, 'n>, Error<V::Error>> {
+    let nodes = nodes.lend();
     #[cfg(tomlfuse_parse_fault = "alloc")]
-    core::hint::black_box(alloc::vec::Vec::<u8>::with_capacity(core::hint::black_box(8)));
+    core::hint::black_box(alloc::vec::Vec::<u8>::with_capacity(core::hint::black_box(
+        8,
+    )));
     let src = match core::str::from_utf8(text) {
         Ok(s) => s,
         Err(e) => {
