@@ -6,7 +6,7 @@
 
 `tomlfuse` is three proc macros, `file!`, `package!` and `workspace!`, that read a toml file while the crate compiles and turn the keys you pick into constants. Which keys are taken is decided by glob patterns written inside the macro, with `*` for one segment, `**` for any number of them, `{a,b}` for alternatives and a `!` prefix for exclusion. Tables become nested modules, the comment above a key becomes the doc comment of its constant, and nothing is read at runtime.
 
-The reading and walking itself lives in [`tomlfuse-core`](https://crates.io/crates/tomlfuse-core), a plain library that knows nothing about Rust tokens, and the macros are a thin layer over it.
+The reading and walking itself lives in [`tomlfuse-core`](https://crates.io/crates/tomlfuse-core), a plain library that knows nothing about Rust tokens, and the macros are a thin layer over it. The repository also carries [`tomlfuse-parse`](https://crates.io/crates/tomlfuse-parse), a TOML reader that needs neither `std` nor an allocator.
 
 ## Usage
 
