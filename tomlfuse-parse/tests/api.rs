@@ -366,6 +366,9 @@ fn a_lend_left_dirty_by_an_earlier_read_reads_the_next_document_as_a_fresh_one_d
 fn a_lend_made_by_default_reads_as_one_of_empty_nodes() {
     // An array of nodes from `Default`, as generic storage of a caller's makes it, reads a document as
     // `Node::EMPTY` does.
+    // A read overwrites every slot it reads, so the read below passes for any `Default`; this is what
+    // ties `Default` to `EMPTY`.
+    assert_eq!(format!("{:?}", Node::default()), format!("{:?}", Node::EMPTY));
     let text = "a = 1\n[t]\nb = \"x\"\n";
     let mut index: [Node; 16] = Default::default();
     let doc = parse(
