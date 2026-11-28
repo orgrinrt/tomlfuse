@@ -4,9 +4,9 @@
 
 use std::convert::Infallible;
 
-use notko::lend::{Exhausted, Lend};
 use tomlfuse_parse::{
-    nodes_for, parse, Error, ErrorKind, KeyPath, Node, Options, Scalar, Str, Version, Visitor,
+    nodes_for, parse, Entry, Error, ErrorKind, Exhausted, KeyPath, Lend, Node, Options, Scalar,
+    Str, Version, Visitor,
 };
 
 /// Every string value read: decoded, and borrowed where it could be.
@@ -317,5 +317,47 @@ fn text_that_is_not_utf8_is_refused_where_it_stops_being_utf8() {
             kind: ErrorKind::InvalidUtf8,
             at: 14,
         })
+    );
+}
+
+/// Every entry under `e`, depth first in the text's order, as what it holds
+/// and the spans of its key and its value.
+type Span = Option<std::ops::Range<usize>>;
+
+fn walk(e: Entry<'_, '_>, out: &mut Vec<(String, Span, Span)>) {
+    for c in e.children() {
+        out.push((format!("{:?}", c.holds()), c.key_span(), c.value_span()));
+        walk(c, out);
+    }
+}
+
+#[test]
+fn a_lend_left_dirty_by_an_earlier_read_reads_the_next_document_as_a_fresh_one_does() {
+    // a larger document first, so slots past what the second one fills hold
+    // the first one's nodes
+    let first = "x = [1, [2, 3], { y = 4 }]\n[t.u]\nv = 'w'\n[[a]]\nb = 1\n[[a]]\nb = 2\n";
+    let second = "a = 1\n[b]\nc = \"d\"\n[[e]]\nf = [2]\n";
+    let mut reused = vec![Node::EMPTY; nodes_for(first.len())];
+    let opts = Options::new(Version::V1_1_0);
+    let used_first = parse(first.as_bytes(), opts, &mut reused[..], &mut ())
+        .expect("the first document")
+        .used();
+    let mut fresh = vec![Node::EMPTY; nodes_for(first.len())];
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    let dirty = parse(second.as_bytes(), opts, &mut reused[..], &mut ()).expect("read dirty");
+    let clean = parse(second.as_bytes(), opts, &mut fresh[..], &mut ()).expect("read fresh");
+    walk(dirty.root(), &mut a);
+    walk(clean.root(), &mut b);
+    assert_eq!(a, b);
+    assert_eq!(dirty.used(), clean.used());
+    // the control: the first read did leave slots past the second's filled
+    assert!(used_first > dirty.used(), "{used_first} against {}", dirty.used());
+    assert_eq!(
+        dirty
+            .get(["e"])
+            .and_then(|e| e.children().next())
+            .and_then(|t| t.child("f"))
+            .and_then(|f| f.value_text()),
+        Some("[2]")
     );
 }

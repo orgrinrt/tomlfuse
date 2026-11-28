@@ -102,9 +102,17 @@ fn an_entry_looks_up_from_itself() {
 fn a_path_is_read_whole_or_refused_where_it_stops_being_one() {
     assert_eq!(path("a.b").raw(), "a.b");
     // a string with no end is refused where the text ends, as a document's is
-    for (bad, at) in
-        [("", 0), ("a.", 2), (".a", 0), ("a b", 2), ("a..b", 2), ("\"a", 2), ("a=1", 1)]
-    {
+    for (bad, at) in [
+        ("", 0),
+        ("a.", 2),
+        (".a", 0),
+        ("a b", 2),
+        ("a..b", 2),
+        ("\"a", 2),
+        ("a=1", 1),
+        (" a", 0),
+        ("a ", 1),
+    ] {
         let e = KeyPath::parse(bad, Version::V1_1_0).expect_err(bad);
         assert_eq!(
             (
@@ -118,6 +126,12 @@ fn a_path_is_read_whole_or_refused_where_it_stops_being_one() {
             "{bad:?}: {e:?}"
         );
     }
+    // a space after the last key is refused where it stands, as the end the path
+    // wanted there
+    assert_eq!(
+        KeyPath::parse("a ", Version::V1_1_0).map_err(|e| (e.kind, e.at)),
+        Err((ErrorKind::Expected("the end of the key path"), 1))
+    );
     // a 1.1.0 escape is a 1.0.0 mistake, in a path as in a document
     assert!(KeyPath::parse("\"\\e\"", Version::V1_1_0).is_ok());
     assert_eq!(
