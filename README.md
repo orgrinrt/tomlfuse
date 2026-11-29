@@ -2,7 +2,7 @@
 
 [![Crates.io](https://img.shields.io/crates/v/tomlfuse)](https://crates.io/crates/tomlfuse) [![docs.rs](https://img.shields.io/docsrs/tomlfuse)](https://docs.rs/tomlfuse)
 
-> Bind toml fields into properly typed build-time constants with flexible patterns and hierarchies.
+> Proc macros binding toml fields into properly typed build-time constants, picked by glob patterns and kept in their hierarchy.
 
 `tomlfuse` is three proc macros, `file!`, `package!` and `workspace!`, that read a toml file while the crate compiles and turn the keys you pick into constants. Which keys are taken is decided by glob patterns written inside the macro, with `*` for one segment, `**` for any number of them, `{a,b}` for alternatives and a `!` prefix for exclusion. Tables become nested modules, the comment above a key becomes the doc comment of its constant, and nothing is read at runtime.
 
@@ -62,7 +62,7 @@ The `examples/` directory has one example for each piece of the pattern language
 
 ## Status
 
-Pre-1.0, so a minor version may break and a patch version does not. The minimum supported rust is `1.88.0`. There are two cargo features, `no_std` and `no_alloc`, which both default to off and only name the guarantee that the expansion needs nothing outside `core`, and allocates nothing in the second case. Complex globs such as `config.*.timeout` aren't covered by tests yet, and character classes like `[a-z]` are not supported.
+Pre-1.0 and still on `0.0`, so any release may break things, and this one is a release candidate. The minimum supported rust is `1.88.0`. There are two cargo features, `no_std` and `no_alloc`, which both default to off and only name the guarantee that the expansion needs nothing outside `core`, and allocates nothing in the second case. Complex globs such as `config.*.timeout` aren't covered by tests yet, and character classes like `[a-z]` are not supported.
 
 ## License
 
@@ -70,4 +70,4 @@ Pre-1.0, so a minor version may break and a patch version does not. The minimum 
 
 `SPDX-License-Identifier: MPL-2.0`
 
-> You can check out the full license [here](https://github.com/orgrinrt/tomlfuse/blob/dev/LICENSE)
+> You can check out the full license [here](https://github.com/orgrinrt/tomlfuse/blob/main/LICENSE)
