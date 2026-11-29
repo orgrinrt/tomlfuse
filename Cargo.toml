@@ -1,6 +1,6 @@
 [package]
 name = "tomlfuse"
-version = "0.0.5"
+version = "0.0.5-rc.1"
 edition = "2021"
 # globset 0.4.20 is a direct dependency and declares 1.88, so nothing below that can build this
 # crate however old its own source is. 1.73 was a claim consumers could not act on.
@@ -67,7 +67,7 @@ proc-macro = true
 doctest = false # unfortunately not practical to setup the doc examples with actual toml files to load or even as inlined literals for the content
 
 [dependencies]
-tomlfuse-core = { version = "0.0.5", path = "tomlfuse-core" }
+tomlfuse-core = { version = "0.0.5-rc.1", path = "tomlfuse-core" }
 proc-macro2 = { version = "^1.0" }
 quote = { version = "^1.0" }
 syn = { version = "^2.0" }
