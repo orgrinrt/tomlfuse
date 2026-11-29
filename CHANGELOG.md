@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.0.5-rc.1 (2026-11-29)
+
+### feat
+
+- feat: add `tomlfuse-parse`, a reader of toml with no std or allocator `45f435f`
+- feat: add `tomlfuse-parse`, a reader of TOML with no std or allocator `4946719`
+- feat: state and hold the no_std guarantee, and stop generated code tripping missing_docs `c5181a5`
+- feat!: track the toml as a build input, and implement alternation `1f106d6`
+- feat!: track the toml as a build input, and implement alternation `4645ba2`
+
+### fix
+
+- fix: bind values at a named width and refuse what cannot bind `1773dfb`
+- fix: keep generated code out of the consumer's lint budget, and test workspace! `7fcc42b`
+
+### docs
+
+- docs: ready the three crates for their release candidates `24a36bd`
+- docs: rewrite the macro and core taglines and status for the rc `29570ca`
+- docs: cut the `tomlfuse` readmes down `e437071`
+- docs: cut the `tomlfuse` readmes down `cf9760c`
+- docs: rewrite the readmes to the shared shape `387e163`
+- docs: rewrite the readmes to the shared shape `fe837fb`
+- docs: rewrite the readme, and declare the publish metadata `d4cf1e4`
+
+### chore
+
+- chore: bring the tree to what the release gate asks `87c3b17`
+- chore: take the current licence and advisory policy `53df0ef`
+- chore: set `tomlfuse` and `tomlfuse-core` to 0.0.5-rc.1 `f468d4c`
+
+### test
+
+- test: take the compiler's present wording for an excluded key `247764f`
+- test: hold `tomlfuse-parse` to toml-test and to every bound it claims `be65f2c`
+- test: assert the path that resolves, not a value that could not differ `1e419ba`
+
 All notable changes to this project will be documented in this file.
 
 ## [0.0.2] - 2025-05-02
