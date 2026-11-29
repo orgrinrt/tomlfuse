@@ -59,13 +59,21 @@ fn build(fault: Option<&str>) -> (bool, String) {
 #[test]
 fn the_library_builds_on_the_rust_version_it_names() {
     let (ok, stderr) = build(None);
-    assert!(ok, "the library does not build on {}:\n{stderr}", rust_version());
+    assert!(
+        ok,
+        "the library does not build on {}:\n{stderr}",
+        rust_version()
+    );
 }
 
 #[test]
 fn the_control_a_feature_gate_does_not_build_on_it() {
     let (ok, stderr) = build(Some("feature_gate"));
-    assert!(!ok, "a crate with a feature gate built on {}", rust_version());
+    assert!(
+        !ok,
+        "a crate with a feature gate built on {}",
+        rust_version()
+    );
     assert!(
         stderr.contains("E0554"),
         "the build failed for some reason other than the feature gate:\n{stderr}"

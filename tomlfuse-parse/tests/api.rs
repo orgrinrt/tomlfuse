@@ -351,7 +351,11 @@ fn a_lend_left_dirty_by_an_earlier_read_reads_the_next_document_as_a_fresh_one_d
     assert_eq!(a, b);
     assert_eq!(dirty.used(), clean.used());
     // the control: the first read did leave slots past the second's filled
-    assert!(used_first > dirty.used(), "{used_first} against {}", dirty.used());
+    assert!(
+        used_first > dirty.used(),
+        "{used_first} against {}",
+        dirty.used()
+    );
     assert_eq!(
         dirty
             .get(["e"])
@@ -368,7 +372,10 @@ fn a_lend_made_by_default_reads_as_one_of_empty_nodes() {
     // `Node::EMPTY` does.
     // A read overwrites every slot it reads, so the read below passes for any `Default`; this is what
     // ties `Default` to `EMPTY`.
-    assert_eq!(format!("{:?}", Node::default()), format!("{:?}", Node::EMPTY));
+    assert_eq!(
+        format!("{:?}", Node::default()),
+        format!("{:?}", Node::EMPTY)
+    );
     let text = "a = 1\n[t]\nb = \"x\"\n";
     let mut index: [Node; 16] = Default::default();
     let doc = parse(

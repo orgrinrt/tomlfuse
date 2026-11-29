@@ -121,7 +121,10 @@ fn a_huge_exponent_against_a_long_run_of_zeros_rounds_by_their_sum() {
     let underscored_mantissa = format!("0.{}", underscored(&format!("{zeros}1")));
     for (what, value) in [
         ("plain", format!("{mantissa}e1200000")),
-        ("underscored mantissa", format!("{underscored_mantissa}e1200000")),
+        (
+            "underscored mantissa",
+            format!("{underscored_mantissa}e1200000"),
+        ),
         ("underscored exponent", format!("{mantissa}e1_200_000")),
     ] {
         assert_eq!(float(&value), f64::INFINITY, "{what}");
@@ -184,7 +187,8 @@ fn every_finite_float_reads_as_core_reads_it_in_four_lengths() {
     for f in patterns {
         // the shortest form, one digit short of what decides every float, and
         // two lengths that sit past the halfway points
-        let forms = [format!("{f:e}"), format!("{f:.15e}"), format!("{f:.17e}"), format!("{f:.25e}")];
+        let forms =
+            [format!("{f:e}"), format!("{f:.15e}"), format!("{f:.17e}"), format!("{f:.25e}")];
         for text in forms {
             agrees_with_core(&text);
         }
@@ -265,13 +269,13 @@ fn halfway(x: f64) -> (String, usize) {
     let mut n = Big::from(2 * m + 1);
     let e = e - 1;
     if e >= 0 {
-        for _ in 0 .. e {
+        for _ in 0..e {
             n.times(2);
         }
         (n.digits(), 0)
     } else {
         // 2^-k = 5^k / 10^k
-        for _ in 0 .. -e {
+        for _ in 0..-e {
             n.times(5);
         }
         (n.digits(), (-e) as usize)
@@ -281,7 +285,11 @@ fn halfway(x: f64) -> (String, usize) {
 /// `digits * 10^-scale` as a TOML float in exponent form.
 fn literal(digits: &str, scale: usize) -> String {
     let exp = digits.len() as i64 - 1 - scale as i64;
-    format!("{}.{}e{exp}", &digits[.. 1], if digits.len() > 1 { &digits[1 ..] } else { "0" })
+    format!(
+        "{}.{}e{exp}",
+        &digits[..1],
+        if digits.len() > 1 { &digits[1..] } else { "0" }
+    )
 }
 
 #[test]
