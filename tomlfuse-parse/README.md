@@ -2,9 +2,13 @@
 
 [![Crates.io](https://img.shields.io/crates/v/tomlfuse-parse)](https://crates.io/crates/tomlfuse-parse) [![docs.rs](https://img.shields.io/docsrs/tomlfuse-parse)](https://docs.rs/tomlfuse-parse)
 
-> Read TOML 1.0 and 1.1 with no std and no allocator, as events and as a document over the caller's own text.
+> A TOML 1.0 and 1.1 reader with no std and no allocator, giving events and a document over the caller's own text.
 
-It reads one document from bytes you hold and tells a [`Visitor`] what it says, in the order it says it, and leaves the whole document in an index you hand in. It is `#![no_std]`, never allocates and has no dependencies, and it passes every valid and invalid case of the official toml-test suite for both TOML 1.0.0 and 1.1.0, as version 2.14.1 of the `toml-test-data` crate carries them. It builds on stable Rust from 1.88 on, and its tests build it on 1.88 to keep that true. Keys and strings come out as spans of your text and are decoded only when you ask, numbers and dates come out decoded.
+It reads one document from bytes you hold, tells a [`Visitor`] what it says in the order it says it, and leaves the whole document in an index you lend it, so the [`Document`] it gives back can be asked things afterwards too. It passes every valid and invalid case of the official toml-test suite for both TOML 1.0.0 and 1.1.0, as version 2.14.1 of the `toml-test-data` crate carries them, and builds on stable Rust from 1.88 on. The one dependency is [`notko`](https://crates.io/crates/notko), for the [`Lend`] contract the index is taken through.
+
+## Status
+
+This is a release candidate of the first version, so the api may still move a bit before it settles.
 
 ## Usage
 
@@ -46,11 +50,9 @@ parse(TEXT, Options::new(Version::V1_1_0), &mut nodes, &mut port).unwrap();
 assert_eq!(port.port, Some(8080));
 ```
 
-What would need a heap elsewhere lives in [`Node`]s you lend it, an array, a slice or any storage of yours that implements [`Lend`]: every key, table, element and array item the document has, with the span of each key and value, which the read checks for a key or a table defined twice. [`nodes_for`] of the text's length is always enough, and most documents use far less, so a short lend is an [`ErrorKind::Exhausted`] saying how many nodes it held and the least it wanted, rather than a wrong answer. A node is 48 bytes and `nodes_for` gives one for every two bytes of text, so the lend it sizes is about 24 times the text; `Document::used` says how much of it a read filled, for a caller that wants to size the next one closer. Every event method has a default that does nothing, and returning an error from one stops the read with your error and the byte offset it stopped at. `()` is a visitor too, for reading a document without being told anything along the way.
+What would need a heap elsewhere lives in the [`Node`]s you lend it, an array, a slice or any storage of yours that implements [`Lend`]. [`nodes_for`] of the text's length is always enough and most documents use far less of it, though a node is 48 bytes and `nodes_for` gives one for every two bytes of text, so the lend it sizes comes to about 24 times the text. A lend that runs short stops the read with [`ErrorKind::Exhausted`] instead of a wrong answer, and `Document::used` tells how much a read actually filled, for sizing the next one closer. Every event method does nothing by default, and `()` is a visitor too, for when only the [`Document`] is wanted.
 
-`parse` gives back the [`Document`] it read, which reads the index back: from its `root`, each [`Entry`] has a `child` by decoded name, a `get` along a path of names, a `lookup` along a dotted key written the way TOML writes one (`KeyPath::parse` reads it, so `server."host.name"` is two keys), its `children` in the order the text has them, what it `holds`, the spans of its key and its value, and its `scalar` decoded on demand. A table's span runs from its header to the end of its last pair, so an edit can go straight to the text it changes.
-
-A string arrives as a [`Str`], which borrows straight from the text with `as_borrowed` when there is nothing to decode, walks its characters one at a time with `chars`, or decodes into a buffer of yours with `decode_into`, which tells you the size it needs when the buffer is short. Arrays and inline tables nest to `Options::max_depth` and are read without recursion, so a read takes the same stack at any depth. Each table keeps its keys in a balanced search tree inside the index, so a lookup and the duplicate checks cost comparisons logarithmic in its size whatever the keys are, and a float is read at any length and with any exponent, rounding to the nearest `f64`.
+Keys and strings come out as spans of your text and get decoded only when asked, through [`Str`], while numbers and dates come out decoded already. From the document's `root`, an [`Entry`] is found by name with `child` and `get`, or by a dotted key written the way TOML writes one with `lookup`, and each one carries the spans of its key and value, so an edit can go straight to the text it changes. Nesting is read without recursion, so a read takes the same stack at any depth, and lookups and the duplicate checks stay logarithmic in a table's size whatever its keys are.
 
 [`Visitor`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/trait.Visitor.html
 [`Node`]: https://docs.rs/tomlfuse-parse/latest/tomlfuse_parse/struct.Node.html
@@ -63,8 +65,8 @@ A string arrives as a [`Str`], which borrows straight from the text with `as_bor
 
 ## License
 
-> The project is licensed under the Mozilla Public License 2.0.
+> The project is licensed under the **Mozilla Public License 2.0**.
 
 `SPDX-License-Identifier: MPL-2.0`
 
-> You can check out the full license [here](https://github.com/orgrinrt/tomlfuse/blob/dev/LICENSE)
+> You can check out the full license [here](https://github.com/orgrinrt/tomlfuse/blob/main/LICENSE)
