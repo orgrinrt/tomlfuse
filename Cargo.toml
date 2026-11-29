@@ -7,7 +7,7 @@ edition = "2021"
 rust-version = "1.88.0"
 authors = ["orgrinrt", "Hiisi Digital"]  # read by this crate's own fixtures
 description = """
-Bind toml fields into properly typed build-time constants with flexible patterns and hierarchies.
+Proc macros binding toml fields into properly typed build-time constants, picked by glob patterns and kept in their hierarchy.
 """
 # SPDX rather than a file reference: crates.io shows no identifier for `license-file`, so
 # licence scanners see nothing. The LICENSE file is the same MPL-2.0 text.
@@ -17,7 +17,6 @@ keywords = ["toml", "build-time", "constant", "proc-macro"]
 exclude = [".idea/", "target/"]
 categories = ["development-tools", "config"]
 documentation = "https://docs.rs/tomlfuse"
-homepage = "https://github.com/orgrinrt/tomlfuse"
 repository = "https://github.com/orgrinrt/tomlfuse"
 
 [workspace]

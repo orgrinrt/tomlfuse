@@ -2,9 +2,13 @@
 
 [![Crates.io](https://img.shields.io/crates/v/tomlfuse-core)](https://crates.io/crates/tomlfuse-core) [![docs.rs](https://img.shields.io/docsrs/tomlfuse-core)](https://docs.rs/tomlfuse-core)
 
-> Read a toml file and walk it into typed constants. The plain library behind the tomlfuse macros.
+> The plain library behind the tomlfuse macros, walking a toml file into a tree of typed constants.
 
 It reads a toml file, walks it through a set of patterns and returns what is left as a tree of modules and typed constants. It knows nothing about Rust tokens, so a build script or a tool can call it and write the same constants in whatever language it likes.
+
+## Status
+
+Pre-1.0 and still on `0.0`, so any release may break things, and this one is a release candidate. The minimum supported rust is `1.88.0`.
 
 ## Usage
 
@@ -43,4 +47,4 @@ A [`Source`] is a file that has been found, read and parsed, a [`Section`] says 
 
 `SPDX-License-Identifier: MPL-2.0`
 
-> You can check out the full license [here](https://github.com/orgrinrt/tomlfuse/blob/dev/LICENSE)
+> You can check out the full license [here](https://github.com/orgrinrt/tomlfuse/blob/main/LICENSE)

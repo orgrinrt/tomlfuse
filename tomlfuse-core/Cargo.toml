@@ -5,14 +5,13 @@ edition = "2021"
 rust-version = "1.88.0"
 authors = ["orgrinrt", "Hiisi Digital"]
 description = """
-Read a toml file and walk it into typed constants. The plain library behind the tomlfuse macros.
+The plain library behind the tomlfuse macros, walking a toml file into a tree of typed constants.
 """
 license = "MPL-2.0"
 readme = "README.md"
 keywords = ["toml", "build-time", "constant", "codegen"]
 categories = ["development-tools", "config"]
 documentation = "https://docs.rs/tomlfuse-core"
-homepage = "https://github.com/orgrinrt/tomlfuse"
 repository = "https://github.com/orgrinrt/tomlfuse"
 
 [dependencies]
