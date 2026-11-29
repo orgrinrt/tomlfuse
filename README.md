@@ -1,42 +1,20 @@
 # `tomlfuse`
 
-<div align="center" style="text-align: center;">
+[![Crates.io](https://img.shields.io/crates/v/tomlfuse)](https://crates.io/crates/tomlfuse) [![docs.rs](https://img.shields.io/docsrs/tomlfuse)](https://docs.rs/tomlfuse)
 
-[![GitHub Stars](https://img.shields.io/github/stars/orgrinrt/tomlfuse.svg)](https://github.com/orgrinrt/tomlfuse/stargazers)
-[![Crates.io Total Downloads](https://img.shields.io/crates/d/tomlfuse)](https://crates.io/crates/tomlfuse)
-[![GitHub Issues](https://img.shields.io/github/issues/orgrinrt/tomlfuse.svg)](https://github.com/orgrinrt/tomlfuse/issues)
-[![Latest Version](https://img.shields.io/badge/version-0.0.3-red.svg?label=latest)](https://github.com/orgrinrt/tomlfuse)
-![Crates.io Version](https://img.shields.io/crates/v/tomlfuse?logoSize=auto&color=%23FDC700&link=https%3A%2F%2Fcrates.io%2Fcrates%2Ftomlfuse)
-![Crates.io Size](https://img.shields.io/crates/size/tomlfuse?color=%23C27AFF&link=https%3A%2F%2Fcrates.io%2Fcrates%2Ftomlfuse)
-![GitHub last commit](https://img.shields.io/github/last-commit/orgrinrt/tomlfuse?color=%23009689&link=https%3A%2F%2Fgithub.com%2Forgrinrt%2Ftomlfuse)
+> Proc macros binding toml fields into properly typed build-time constants, picked by glob patterns and kept in their hierarchy.
 
-> Bind toml fields into properly typed build-time constants with flexible patterns and hierarchies.
+`tomlfuse` is three proc macros, `file!`, `package!` and `workspace!`, that read a toml file while the crate compiles and turn the keys you pick into constants. Which keys are taken is decided by glob patterns written inside the macro, with `*` for one segment, `**` for any number of them, `{a,b}` for alternatives and a `!` prefix for exclusion. Tables become nested modules, the comment above a key becomes the doc comment of its constant, and nothing is read at runtime.
 
-</div>
-
-## Relationship to `confuse`
-
-[`confuse`](https://www.github.com/orgrinrt/confuse) generalises this approach beyond `toml` to
-other file formats, and uses this crate for the `toml` case rather than reimplementing it. This
-crate is the working `toml` implementation and is not deprecated. `file!` and `package!` are
-covered by integration tests; `workspace!` is not, and the
-[limitations](#limitations-and-future-work) below still apply.
-
-## Features
-
-- Compile-time binding of toml values to rust constants
-- Flexibly preserve table hierarchies as nested modules
-- Glob pattern support for selecting what to bind and what not to
-  - Supports negated patterns for exclusion (`!` prefix)
-- Alias support for renaming paths (`alias foo = bar.baz`)
-- Preserves comments from toml as doc comments
-- Infers and parses all types the `toml::Value` enum has variants for, including *arrays*
-  - *tables* translate to rust modules, so that all of this is possible at constant time without excessive complexity
-
+The reading and walking itself lives in [`tomlfuse-core`](https://crates.io/crates/tomlfuse-core), a plain library that knows nothing about Rust tokens, and the macros are a thin layer over it. The repository also carries [`tomlfuse-parse`](https://crates.io/crates/tomlfuse-parse), a TOML reader that needs neither `std` nor an allocator.
 
 ## Usage
 
-### Binding from a file
+```bash
+cargo add tomlfuse
+```
+
+`file!` takes a path, then one or more `[module]` headers, each followed by the patterns that belong in it.
 
 ```rust,ignore
 use tomlfuse::file;
@@ -44,31 +22,26 @@ use tomlfuse::file;
 file! {
     "path/to/config.toml"
 
-    [settings] // <-- the module name that contains all the matches of the below patterns
-    config.*           // = include all config.* paths
-    !config.internal.* // = ...but exclude internals!
+    [settings]         // the module that holds every match of the patterns below
+    config.*           // all config.* paths
+    !config.internal.* // except the internals
 
     [shortcuts]
-    // you can create aliases for example to solve naming conflicts e.g when 
-    // bringing in and mixing multiple sections of a toml file that could have same named fields.
-    // note that aliases are intended for singular values (including tables though!)
-    // so they should not contain glob patterns.
+    // an alias renames one path, which is for singular values and tables, so it takes no globs
     alias timeout = config.params.timeout
 }
 
 fn main() {
-    println!("Debug mode: {}", settings::DEBUG); // from toml's `config.debug`
-    println!("Timeout: {}", shortcuts::TIMEOUT); // from toml's `config.params.timeout`
+    println!("Debug mode: {}", settings::DEBUG);     // config.debug
+    println!("Timeout: {}", shortcuts::TIMEOUT);     // config.params.timeout
 }
 ```
 
-### Binding from package (Cargo.toml)
+`package!` and `workspace!` work the same way over a `Cargo.toml`, which is the usual reason to bind anything at all. When the path is left out, `package!` uses `CARGO_MANIFEST_DIR`.
 
 ```rust,ignore
 use tomlfuse::package;
 
-// note that when path is omitted, the one from env, i.e. `CARGO_MANIFEST_DIR`, is used,
-// or if that is missing too, the closest we can find walking dirs upwards until system root
 package! {
     [pkg]
     package.*
@@ -76,117 +49,20 @@ package! {
     [deps]
     dependencies.*
 }
-// the main reason this variant (and the workspace one too) of the macro exist is for convenience,
-// since one common use case is binding metadata from the package/workspace into the codebase.
-// not having to resolve and/or input the paths explicitly reduces the friction of using this crate
-// and also decreases the vectors for human error
 
 fn main() {
-    println!("Package name: {}", pkg::NAME);
-    println!("Package version: {}", pkg::VERSION);
-    println!("Tokio version: {}", deps::tokio::VERSION);
-    println!("Serde features: {:?}", deps::serde::FEATURES);
-    // note that currently this crate supports homogenous arrays, 
-    // so the features const would be, as expected, an array of strings!
+    println!("{} {}", pkg::NAME, pkg::VERSION);
+    println!("Tokio: {}", deps::tokio::VERSION);
 }
 ```
 
-### Binding from workspace
+An integer binds as `i64` and a float as `f64` unless the pattern says otherwise. A type after the pattern, like `size.voxel_pixels: u32`, binds every number it reaches at that width and checks the value against it while the build runs. Values that have no constant to be, such as an array of mixed kinds, a datetime, infinity or NaN, are a `compile_error!` naming the key in the file.
 
-Not currently covered with tests, so not guaranteed to work, but works similar to the package example.
+The `examples/` directory has one example for each piece of the pattern language, all reading slices of the same `app.toml`, and `cargo run --example whole_app_config` runs the full one.
 
-When the path is omitted, looks for the first toml file that contains
-`[workspace]` in the current directory and upwards until system root.
+## Status
 
-```rust,ignore
-use tomlfuse::workspace;
-workspace! {
-    [workspace]
-    members.*
-    !members.foo
-}
-fn main() {
-    println!("Workspace members: {:?}", workspace::MEMBERS);
-    // while members array in the toml *does* contain a field `foo`...
-    println!("Workspace's foo member: {:?}", workspace::FOO);
-    // ...this will *not* compile due to the exclusion!
-}
-```
-
-### Limitations and future work
-
-#### Value types and patterns
-
-- Presently only supports homogenous arrays (e.g. `["a", "b", "c"]`), not heterogeneous (e.g. `[1, "a", 3.14]`)
-<details>
-<summary>*Click to expand notes*</summary>
-
-  - This is planned for the future
-    - Initially by converting each element to a string representation and generating an array of strings in its stead (not ideal, but leaves the door open for consumer-side implementations for this)
-    - Later down the line, as an optional alternative, by translating the array to an array of option tuples by merging the unique types of all the elements in the array as options wherein each
-      `Some` value represents the element, and writing some convenience traits around the concept to get the values out of the array in a type-safe but "natural" way, while remaining build-time constant and avoiding dynamic dispatch
-      - A tradeoff between runtime performance on one side, and binary size and compilation time on the other,
-        *if* someone truly needs this
-  - However, I'm not sure this is a common enough use-case to make a priority right now, I would be interested to hear any use cases that would require this though
-</details>
-
-- As of right now, more complex globs are not covered in tests (e.g.
-  `config.*.timeout`), and may or may not work in different cases
-<details>
-<summary>*Click to expand notes*</summary>
-
-  - These tests and possibly some refactoring for increased robustness are however being implemented in very near future as it is fundamental to the concept to handle these
-  - The most common use case would be the patterns supported right now, so this crate releases initially with just them stabilized
-</details>
-
-- Glob syntax for collections, i.e `{a|b|c}`, or other more involved patterns is not supported yet either
-<details>
-<summary>*Click to expand notes*</summary>
-
-  - This is something that would be preferable to support, but also not a priority right now, since the use case of toml file binding feels to me like something that would not often warrant the use of this kind of complexity
-</details>
-
-- Aliasing currently only supports singular values (including tables), but not batches (i.e pattern aliases)
-<details>
-<summary>*Click to expand notes*</summary>
-
-  - In future there will be support for simple batch aliasing by using the source path's segment that matches a star to place into the alias pattern's same index star
-    - This will however have some constraints that make it less useful than I'd ultimately want it to be, like:
-      - This would only work with patterns that contain nothing but glob stars (however the amount of those could be any)
-      - If there are multiple stars, then both sides of the alias assignment must match the same amount of stars, otherwise it won't work, which may or may not be obvious and would probably be confusing to the user
-  - In the long run it would be better to resolve these at parse time rather than by string matching, but that is outside this crate's scope and would mean integrating another crate that already does it.
-    - I would be interested to hear suggestions in the meanwhile
-</details> 
-
-#### Extended features
-
-- While constant time binding is the most useful case for something like this, it is not the only one, and I would like to explore the possibility of allowing for dynamic binding as well with some static safety measures such as creating a schematic based on a toml file for type-safe binding, and allowing sane statically typed instances of the toml file to be created and mutated at runtime with minimal, preferably zero dynamic dispatch overhead
-- While this crate is named `tomlfuse`, it could just as well be abstracted away and made implementable for any file format
-<details>
-<summary>*Click to expand notes*</summary>
-
-  - It will be great to be able to confuse people outside of toml alone
-    - However, I hate that making this more generic kills the perfect opportunity to adapt this concept to ron... as
-      `ronfuse`...
-      - but I digress
-</details>
-
-
-## Compatibility
-
-This crate requires rust `1.73.0` or later. With present dependencies, this is the minimum supported version the dependencies allow. Bumping msrv is considered a breaking change and will be done in a minor version.
-
-### Versioning policy
-
-Minor versions may have breaking changes, which can include bumping msrv.
-
-Patch versions are backwards compatible.
-
-## Support
-
-Whether you use this project, have learned something from it, or just like it, please consider supporting it by buying me a coffee, so I can dedicate more time on open-source projects like this :)
-
-<a href="https://buymeacoffee.com/orgrinrt" target="_blank"><img src="https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png" alt="Buy Me A Coffee" style="height: auto !important;width: auto !important;" ></a>
+Pre-1.0 and still on `0.0`, so any release may break things, and this one is a release candidate. The minimum supported rust is `1.88.0`. There are two cargo features, `no_std` and `no_alloc`, which both default to off and only name the guarantee that the expansion needs nothing outside `core`, and allocates nothing in the second case. Complex globs such as `config.*.timeout` aren't covered by tests yet, and character classes like `[a-z]` are not supported.
 
 ## License
 

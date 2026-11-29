@@ -34,22 +34,17 @@ enum StringState {
 /// (e.g. `section.subsection.key`) to its concatenated comment text.
 ///
 /// ```rust
-/// # use std::collections::HashMap;
-/// # fn extract_comments(input: &'static str) -> HashMap<String, String> {
-/// #    // dummy impl because proc-macro crate can't export this function
-/// #    let mut out = HashMap::new();
-/// #    out.insert("package.version".to_string(), "header\ninline comment".to_string());
-/// #    out
-/// # }
+/// use tomlfuse_core::extract_comments;
+///
 /// let toml = r#"
-/// ​# header
 /// [package]
-/// version = "0.1.0" # inline comment
+/// ## above the key
+/// version = "0.1.0" # beside it
 /// "#;
 /// let comments = extract_comments(toml);
 /// assert_eq!(
 ///     comments.get("package.version"),
-///     Some(&"header\ninline comment".to_string())
+///     Some(&"above the key\nbeside it".to_string())
 /// );
 /// ```
 #[cold]
@@ -65,7 +60,7 @@ pub fn extract_comments(content: &str) -> HashMap<String, String> {
     let mut current_comments = Vec::new();
     let mut current_path = Vec::new();
 
-    for (_i, line) in lines.iter().enumerate() {
+    for line in lines.iter() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             current_comments.clear();
@@ -129,8 +124,8 @@ pub fn extract_comments(content: &str) -> HashMap<String, String> {
         }
 
         // comments
-        if trimmed.starts_with('#') {
-            let comment_text = trimmed[1..].trim();
+        if let Some(body) = trimmed.strip_prefix('#') {
+            let comment_text = body.trim();
 
             // preserve empty comments as empty strings to create double newlines
             if comment_text.is_empty() {

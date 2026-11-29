@@ -4,20 +4,12 @@
 // SPDX-License-Identifier: MPL-2.0    O. R. Toimela      N2963@student.jamk.fi
 //------------------------------------------------------------------------------
 
-use crate::comments::extract_comments;
-use crate::field::TomlFields;
 use crate::pattern::Pattern;
-use crate::utils;
-use globset::{Glob, GlobSetBuilder};
 use proc_macro2::Ident;
-use proc_macro2::TokenStream as TokenStream2;
-use quote::{quote, ToTokens};
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::{env, fs};
 use syn::parse::{Parse, ParseStream};
 use syn::{token, Result as SynResult, Token};
-use toml::Value;
+use tomlfuse_core::{Section, Width};
 
 mod kw {
     syn::custom_keyword!(alias);
@@ -38,125 +30,48 @@ pub struct RootModuleSource {
     pub exclusion_pats: Vec<Pattern>,
     /// Map of pattern aliases where key is the alias and value is the original pattern
     pub aliases: HashMap<Pattern, Pattern>,
-    /// Comments extracted from the TOML file, keyed by field path
-    pub comments: HashMap<String, String>,
+    /// The type to bind the keys a pattern selects as, for the patterns that named one
+    pub widths: Vec<(Pattern, Width)>,
 }
 
-/// Root module that generates code from TOML data.
-///
-/// Combines the configuration from `RootModuleSource` with parsed TOML data
-/// to generate a Rust module with constants reflecting the TOML structure.
-///
-#[derive(Clone, Debug)]
-pub struct RootModule<'a> {
-    /// Source configuration from macro input
-    pub source: RootModuleSource,
-    pub toml: Value,
-    pub fields: TomlFields<'a>,
+impl RootModuleSource {
+    /// The same selection, in the terms `tomlfuse-core` binds by.
+    pub fn section(&self) -> Section {
+        let core = |p: &Pattern| tomlfuse_core::Pattern::new(p.to_string());
+        Section {
+            name: self.name.to_string(),
+            include: self.inclusion_pats.iter().map(core).collect(),
+            exclude: self.exclusion_pats.iter().map(core).collect(),
+            aliases: self
+                .aliases
+                .iter()
+                .map(|(alias, orig)| (core(alias), core(orig)))
+                .collect(),
+            widths: self
+                .widths
+                .iter()
+                .map(|(pattern, width)| (core(pattern), *width))
+                .collect(),
+        }
+    }
 }
 
-impl<'a> RootModule<'a> {
-    pub fn new(mut source: RootModuleSource, toml_path: &'a str) -> Self {
-        // attempt to read the TOML file from:
-        // 1. direct path
-        // 2. relative to workspace root
-        // 3. relative to CARGO_MANIFEST_DIR
-        //
-        // this allows for flexibility in specifying the TOML path while
-        // still providing reasonable defaults without requiring absolute paths
-        // for common scenarios like referencing Cargo.toml
-        let toml_raw = fs::read_to_string(toml_path).unwrap_or(
-            fs::read_to_string(utils::find_workspace_root().join(toml_path)).unwrap_or(
-                fs::read_to_string(
-                    PathBuf::from(
-                        env::var("CARGO_MANIFEST_DIR")
-                            .expect("Expected CARGO_MANIFEST_DIR to be in env"),
-                    )
-                    .join(toml_path),
-                )
-                .unwrap_or_default(),
+/// Reads the `: u8` that can follow a pattern, if there is one.
+fn parse_width(input: ParseStream) -> SynResult<Option<Width>> {
+    if !input.peek(Token![:]) {
+        return Ok(None);
+    }
+    input.parse::<Token![:]>()?;
+    let name: Ident = input.parse()?;
+    Width::parse(&name.to_string()).map(Some).ok_or_else(|| {
+        syn::Error::new(
+            name.span(),
+            format!(
+                "tomlfuse: `{name}` is not a width. Use one of {}.",
+                Width::NAMES.join(", ")
             ),
-        );
-        let toml: Value = toml_raw
-            .parse()
-            .unwrap_or_else(|_| panic!("Failed to parse toml file: {}", toml_path));
-        source.comments = extract_comments(&toml_raw);
-        RootModule::from(source).with_toml(toml).build()
-    }
-
-    /// Sets the parsed TOML value for this module.
-    pub fn with_toml(self, toml: Value) -> Self {
-        RootModule {
-            toml,
-            ..self
-        }
-    }
-
-    /// Builds the final module by applying patterns and extracting fields.
-    ///
-    /// This method:
-    /// 1. Converts patterns to glob matchers
-    /// 2. Extracts fields matching the patterns from the TOML data
-    pub fn build(self) -> Self {
-        let mut inclusions = GlobSetBuilder::new();
-        let mut exclusions = GlobSetBuilder::new();
-        let mut literals: Vec<String> = Vec::new();
-        for pattern in &self.source.inclusion_pats {
-            inclusions
-                .add(Glob::new(&pattern.to_string()).expect("Expected a valid glob pat string"));
-            // println!("Added inclusion pattern: {}", pattern);
-            literals.push(pattern.to_string());
-        }
-        for pattern in &self.source.exclusion_pats {
-            exclusions
-                .add(Glob::new(&pattern.to_string()).expect("Expected a valid glob pat string"));
-            // println!("Added exclusion pattern: {}", pattern);
-            literals.push(format!("!{}", pattern));
-        }
-        let fields = TomlFields::from(self.toml.clone())
-            .with_inclusion_globs(Some(
-                inclusions
-                    .build()
-                    .expect("Expected a succesful glob set build"),
-            ))
-            .with_exclusion_globs(Some(
-                exclusions
-                    .build()
-                    .expect("Expected a succesful glob set build"),
-            ))
-            .with_pat_literals(literals)
-            .with_comments(
-                self.source
-                    .comments
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect(),
-            )
-            .with_aliases(Some(self.source.aliases.clone()));
-        RootModule {
-            fields: fields.build(),
-            ..self
-        }
-    }
-}
-
-impl<'a> From<RootModuleSource> for RootModule<'a> {
-    fn from(source: RootModuleSource) -> Self {
-        RootModule {
-            source,
-            toml: Value::Table(Default::default()),
-            fields: TomlFields::new(),
-        }
-    }
-}
-impl<'a> From<&'a RootModuleSource> for RootModule<'a> {
-    fn from(source: &'a RootModuleSource) -> Self {
-        RootModule {
-            source: source.clone(),
-            toml: Value::Table(Default::default()),
-            fields: TomlFields::new(),
-        }
-    }
+        )
+    })
 }
 
 impl Parse for RootModuleSource {
@@ -167,6 +82,7 @@ impl Parse for RootModuleSource {
         let mut inclusion_pats = Vec::new();
         let mut exclusion_pats = Vec::new();
         let mut aliases: HashMap<Pattern, Pattern> = HashMap::new();
+        let mut widths: Vec<(Pattern, Width)> = Vec::new();
 
         while !input.peek(token::Bracket) && !input.is_empty() {
             if input.peek(kw::alias) {
@@ -174,13 +90,25 @@ impl Parse for RootModuleSource {
                 let alias: Pattern = input.parse()?;
                 let _eq: token::Eq = input.parse()?;
                 let path: Pattern = input.parse()?;
+                // The width is of the original key, whatever it goes by.
+                if let Some(width) = parse_width(input)? {
+                    widths.push((path.clone(), width));
+                }
                 aliases.insert(alias, path);
             } else if input.peek(Token![!]) {
                 let _negation: Token![!] = input.parse()?;
                 let pattern = Pattern::parse(input)?;
+                if input.peek(Token![:]) {
+                    return Err(input.error(
+                        "an exclusion leaves keys out, so there is nothing to give a width to",
+                    ));
+                }
                 exclusion_pats.push(pattern)
             } else {
                 let pattern = Pattern::parse(input)?;
+                if let Some(width) = parse_width(input)? {
+                    widths.push((pattern.clone(), width));
+                }
                 inclusion_pats.push(pattern);
             }
         }
@@ -189,19 +117,7 @@ impl Parse for RootModuleSource {
             inclusion_pats,
             exclusion_pats,
             aliases,
-            comments: HashMap::new(),
+            widths,
         })
-    }
-}
-
-impl<'a> ToTokens for RootModule<'a> {
-    fn to_tokens(&self, tokens: &mut TokenStream2) {
-        let fields = &self.fields;
-        let root_mod_name = &self.source.name;
-        tokens.extend(quote! {
-            pub mod #root_mod_name {
-                #fields
-            }
-        });
     }
 }

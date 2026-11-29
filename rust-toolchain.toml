@@ -3,3 +3,5 @@
 # pinning it back only moved the failure to hashbrown. The suite passes on stable unchanged.
 channel = "stable"
 components = ["rustfmt", "clippy"]
+# A target with no `std`, which tomlfuse-parse/tests/no_std_target.rs builds for.
+targets = ["thumbv7em-none-eabihf"]
