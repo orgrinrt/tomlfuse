@@ -30,8 +30,13 @@ fn a_colliding_pair() -> (String, String) {
 
 fn read(text: &str) -> Result<Vec<(String, String)>, ErrorKind<core::convert::Infallible>> {
     let mut nodes = vec![Node::EMPTY; nodes_for(text.len())];
-    let doc = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut nodes[..], &mut ())
-        .map_err(|e| e.kind)?;
+    let doc = parse(
+        text.as_bytes(),
+        Options::new(Version::V1_1_0),
+        &mut nodes[..],
+        &mut (),
+    )
+    .map_err(|e| e.kind)?;
     Ok(doc
         .root()
         .children()
@@ -54,9 +59,21 @@ fn two_names_of_one_hash_are_both_kept_and_found() {
         Ok(vec![(a.clone(), "1".into()), (b.clone(), "2".into())])
     );
     let mut nodes = vec![Node::EMPTY; nodes_for(text.len())];
-    let doc = parse(text.as_bytes(), Options::new(Version::V1_1_0), &mut nodes[..], &mut ()).unwrap();
-    assert_eq!(doc.get([a.as_str()]).and_then(|e| e.value_text()), Some("1"));
-    assert_eq!(doc.get([b.as_str()]).and_then(|e| e.value_text()), Some("2"));
+    let doc = parse(
+        text.as_bytes(),
+        Options::new(Version::V1_1_0),
+        &mut nodes[..],
+        &mut (),
+    )
+    .unwrap();
+    assert_eq!(
+        doc.get([a.as_str()]).and_then(|e| e.value_text()),
+        Some("1")
+    );
+    assert_eq!(
+        doc.get([b.as_str()]).and_then(|e| e.value_text()),
+        Some("2")
+    );
 }
 
 #[test]
@@ -92,7 +109,10 @@ fn the_pair_meets_the_tie_in_the_crate() {
             "two_names_of_one_hash_are_both_kept_and_found",
         ])
         .env("CARGO_TARGET_DIR", &target)
-        .env("CARGO_ENCODED_RUSTFLAGS", "--cfg\x1ftomlfuse_parse_fault=\"hash_tie\"")
+        .env(
+            "CARGO_ENCODED_RUSTFLAGS",
+            "--cfg\x1ftomlfuse_parse_fault=\"hash_tie\"",
+        )
         .env_remove("RUSTFLAGS")
         .output()
         .expect("cargo runs");
