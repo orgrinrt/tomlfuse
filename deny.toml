@@ -1,5 +1,13 @@
+# cargo-deny configuration. Checks dependency advisories (RustSec), license
+# compatibility across the full transitive graph, dependency bans, and source
+# registries. Run with `cargo deny check`.
+
+# `targets` filters which platform's dependency tree cargo-deny analyses; it
+# takes rustc target triples, not cargo build-target names. An empty list
+# evaluates the graph for every platform, so a license or advisory problem on
+# any target is caught, not just the host's.
 [graph]
-targets = ["bins", "tests", "benches", "examples", "libs"]
+targets = []
 exclude = []
 all-features = true
 no-default-features = false
@@ -9,8 +17,7 @@ features = []
 feature-depth = 1
 
 [advisories]
-# More info: https://embarkstudios.github.io/cargo-deny/checks/advisories/cfg.html
-db-path = ["$CARGO_HOME/advisory-dbs"]
+db-path = "$CARGO_HOME/advisory-dbs"
 db-urls = ["https://github.com/RustSec/advisory-db"]
 ignore = []
 
@@ -20,22 +27,37 @@ allow = [
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # Boost Software License 1.0, OSI approved and permissive.
+    "BSL-1.0",
     "CC0-1.0",
     "ISC",
+    # MIT without the attribution clause.
+    "MIT-0",
     "MPL-2.0",
-    "Zlib"
-    # TODO: see about GPL licenses and how this would affect crate usage
+    "Unicode-3.0",
+    "Zlib",
 ]
 confidence-threshold = 0.9
 exceptions = []
 
 [licenses.private]
-ignore = false
+# Skip workspace members that cannot be published. A crate carrying
+# `publish = false` reaches nobody, so it is not a supply-chain question, which
+# is what the rest of this file is for. Left at cargo-deny's default of `false`
+# it refuses on `unlicensed` for every research probe and spike in the tree, and
+# the repair it asks for is a licence header on throwaway code.
+#
+# It only ever skips a crate that is unpublishable. Anything with `publish` left
+# alone is checked exactly as before.
+ignore = true
 registries = []
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Workspace-internal crates are path deps without a version; that is not a
+# real wildcard hazard, so allow it.
+allow-wildcard-paths = true
 highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
@@ -48,10 +70,14 @@ skip-tree = []
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = []
+# Codeberg (Forgejo) is not a built-in allow-org provider, so its org sources
+# are listed here as URL prefixes. Add hiisi-digital's codeberg org when it
+# migrates.
+allow-git = ["https://codeberg.org/orgrinrt"]
 
+# Only these git hosts + orgs are allowed as crate sources. allow-org supports
+# the three built-in providers; codeberg goes in allow-git above.
 [sources.allow-org]
-github = [""]
-gitlab = [""]
-bitbucket = [""]
-codeberg = [""]
+github = ["orgrinrt", "hiisi-digital"]
+gitlab = []
+bitbucket = []
