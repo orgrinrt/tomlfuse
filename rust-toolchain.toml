@@ -1,7 +1,8 @@
 [toolchain]
-# 1.73.0 could not resolve the dependency graph any more: globset 0.4.20 needs edition 2024, and
-# pinning it back only moved the failure to hashbrown. The suite passes on stable unchanged.
-channel = "stable"
+# The nightly the rest of the stack pins. tomlfuse-parse reads through murre-core, whose numerals
+# come from arvo and build on the vetted unstable features, so the workspace builds where they do.
+# It moves only as a deliberate bump with the rest of the stack.
+channel = "nightly-2026-11-18"
 components = ["rustfmt", "clippy"]
 # A target with no `std`, which tomlfuse-parse/tests/no_std_target.rs builds for.
 targets = ["thumbv7em-none-eabihf"]
