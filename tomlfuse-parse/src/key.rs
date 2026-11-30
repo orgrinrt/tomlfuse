@@ -66,7 +66,8 @@ impl<'s> KeyPath<'s> {
     /// tabs allowed around each dot and nowhere else. It is refused with the
     /// byte offset where it stops being one: at the first byte that is no key
     /// or dot, at the end of a path that ends on a dot, or at the first of the
-    /// spaces it ends on.
+    /// spaces it ends on. A text of 4 GiB or more is refused as
+    /// [`ErrorKind::TooLong`] at its start, as [`parse`](crate::parse) refuses one.
     pub fn parse(text: &'s str, version: Version) -> Result<Self, Error> {
         let Outcome::Ok(admitted) = Text::new(text) else {
             return Err(Error {
