@@ -77,15 +77,12 @@ fn every_value_has_its_span_and_what_it_holds() {
     let l = at(&doc, &["l"]);
     assert_eq!(l.holds(), Holds::Array);
     let items: Vec<_> = l.children().map(|c| (c.holds(), text(c))).collect();
-    assert_eq!(
-        items,
-        [
-            (Holds::Scalar, "1"),
-            (Holds::Scalar, "\"two\""),
-            (Holds::Array, "[3]"),
-            (Holds::InlineTable, "{ x = 4 }"),
-        ]
-    );
+    assert_eq!(items, [
+        (Holds::Scalar, "1"),
+        (Holds::Scalar, "\"two\""),
+        (Holds::Array, "[3]"),
+        (Holds::InlineTable, "{ x = 4 }"),
+    ]);
     let inner = l.children().nth(3).expect("the fourth item");
     assert_eq!(
         inner.child("x").and_then(|x| x.scalar()),

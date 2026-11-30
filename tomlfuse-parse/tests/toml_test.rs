@@ -12,8 +12,20 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use toml_test::{DecodedScalar, DecodedValue};
 use tomlfuse_parse::{
-    nodes_for, parse, Datetime, Entry, Error, ErrorKind, Holds, KeyPath, Node, Offset, Options,
-    Scalar, Version, Visitor,
+    nodes_for,
+    parse,
+    Datetime,
+    Entry,
+    Error,
+    ErrorKind,
+    Holds,
+    KeyPath,
+    Node,
+    Offset,
+    Options,
+    Scalar,
+    Version,
+    Visitor,
 };
 
 /// Per version: valid cases passed and listed, invalid cases refused and
@@ -36,10 +48,10 @@ enum Frame {
 /// Builds toml-test's JSON form of a document from the reader's events.
 #[derive(Default)]
 struct Builder {
-    root: Table,
-    table: Vec<String>,
+    root:    Table,
+    table:   Vec<String>,
     pending: Vec<String>,
-    stack: Vec<Frame>,
+    stack:   Vec<Frame>,
 }
 
 fn names(path: KeyPath<'_>) -> Vec<String> {
@@ -55,9 +67,11 @@ fn table_at<'a>(mut map: &'a mut Table, path: &[String]) -> &'a mut Table {
             .or_insert_with(|| DecodedValue::Table(Table::new()));
         map = match next {
             DecodedValue::Table(t) => t,
-            DecodedValue::Array(a) => match a.last_mut() {
-                Some(DecodedValue::Table(t)) => t,
-                _ => panic!("array entered at a non-table"),
+            DecodedValue::Array(a) => {
+                match a.last_mut() {
+                    Some(DecodedValue::Table(t)) => t,
+                    _ => panic!("array entered at a non-table"),
+                }
             },
             DecodedValue::Scalar(_) => panic!("scalar entered as a table"),
         };
@@ -83,16 +97,18 @@ fn datetime(d: Datetime) -> DecodedScalar {
             t.hour, t.minute, t.second, t.nanosecond
         )
     });
-    let offset = d.offset.map(|o| match o {
-        Offset::Utc => "Z".to_string(),
-        Offset::Minutes(m) => {
-            format!(
-                "{}{:02}:{:02}",
-                if m < 0 { '-' } else { '+' },
-                m.abs() / 60,
-                m.abs() % 60
-            )
-        },
+    let offset = d.offset.map(|o| {
+        match o {
+            Offset::Utc => "Z".to_string(),
+            Offset::Minutes(m) => {
+                format!(
+                    "{}{:02}:{:02}",
+                    if m < 0 { '-' } else { '+' },
+                    m.abs() / 60,
+                    m.abs() % 60
+                )
+            },
+        }
     });
     match (date, time, offset) {
         (Some(d), Some(t), Some(o)) => DecodedScalar::Datetime(format!("{d}T{t}{o}")),
@@ -240,13 +256,15 @@ fn pretty(v: &DecodedValue) -> String {
 /// Reads one valid case: the nodes it filled, or why it failed.
 fn valid_case(fixture: &[u8], expected: &[u8], version: Version) -> Result<usize, String> {
     let expected = DecodedValue::from_slice(expected).expect("the case's JSON reads");
-    catch_unwind(AssertUnwindSafe(|| match read(fixture, version) {
-        Ok((built, viewed, used)) if built == expected && viewed == expected => Ok(used),
-        Ok((built, _, _)) if built != expected => {
-            Err(format!("decoded differently: {}", pretty(&built)))
-        },
-        Ok((_, viewed, _)) => Err(format!("read back differently: {}", pretty(&viewed))),
-        Err(e) => Err(format!("refused: {e}")),
+    catch_unwind(AssertUnwindSafe(|| {
+        match read(fixture, version) {
+            Ok((built, viewed, used)) if built == expected && viewed == expected => Ok(used),
+            Ok((built, ..)) if built != expected => {
+                Err(format!("decoded differently: {}", pretty(&built)))
+            },
+            Ok((_, viewed, _)) => Err(format!("read back differently: {}", pretty(&viewed))),
+            Err(e) => Err(format!("refused: {e}")),
+        }
     }))
     .unwrap_or_else(|_| Err("the comparison panicked".into()))
 }

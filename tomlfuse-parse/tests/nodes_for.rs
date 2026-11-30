@@ -11,7 +11,7 @@ fn used(text: &str) -> usize {
     let mut options = Options::new(Version::V1_1_0);
     options.max_depth = u32::MAX;
     parse(text.as_bytes(), options, &mut nodes[..], &mut ())
-        .unwrap_or_else(|e| panic!("{e} in {}", &text[..text.len().min(60)]))
+        .unwrap_or_else(|e| panic!("{e} in {}", &text[.. text.len().min(60)]))
         .used()
 }
 
@@ -45,22 +45,22 @@ fn shapes(n: usize) -> Vec<(&'static str, String)> {
         ),
         (
             "a dotted key",
-            format!("{}=1", (0..n).map(name).collect::<Vec<_>>().join(".")),
+            format!("{}=1", (0 .. n).map(name).collect::<Vec<_>>().join(".")),
         ),
         (
             "a deep header",
-            format!("[{}]", (0..n).map(name).collect::<Vec<_>>().join(".")),
+            format!("[{}]", (0 .. n).map(name).collect::<Vec<_>>().join(".")),
         ),
         ("an array of tables run", "[[a]]\n".repeat(n)),
         (
             "root keys",
-            (0..n).map(|i| format!("{}=1\n", name(i))).collect(),
+            (0 .. n).map(|i| format!("{}=1\n", name(i))).collect(),
         ),
         (
             "inline table keys",
             format!(
                 "a={{{}}}",
-                (0..n)
+                (0 .. n)
                     .map(|i| format!("{}=1", name(i)))
                     .collect::<Vec<_>>()
                     .join(",")
@@ -68,7 +68,7 @@ fn shapes(n: usize) -> Vec<(&'static str, String)> {
         ),
         (
             "headers",
-            (0..n).map(|i| format!("[{}]\n", name(i))).collect(),
+            (0 .. n).map(|i| format!("[{}]\n", name(i))).collect(),
         ),
     ]
 }

@@ -6,23 +6,23 @@ use crate::Version;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Date {
     /// 0 to 9999.
-    pub year: u16,
+    pub year:  u16,
     /// 1 to 12.
     pub month: u8,
     /// 1 to the month's last day.
-    pub day: u8,
+    pub day:   u8,
 }
 
 /// A time of day. Digits past nanoseconds are cut off, never rounded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Time {
     /// 0 to 23.
-    pub hour: u8,
+    pub hour:       u8,
     /// 0 to 59.
-    pub minute: u8,
+    pub minute:     u8,
     /// 0 to 60, for a leap second. 0 when the text gave none, which TOML 1.1
     /// allows.
-    pub second: u8,
+    pub second:     u8,
     /// The fraction of the second, in nanoseconds.
     pub nanosecond: u32,
 }
@@ -44,16 +44,16 @@ pub enum Offset {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Datetime {
     /// Absent for a local time.
-    pub date: Option<Date>,
+    pub date:   Option<Date>,
     /// Absent for a local date.
-    pub time: Option<Time>,
+    pub time:   Option<Time>,
     /// Present only for an offset date-time.
     pub offset: Option<Offset>,
 }
 
 fn two(t: &[u8], i: usize) -> Option<u8> {
     match (t.get(i), t.get(i + 1)) {
-        (Some(a @ b'0'..=b'9'), Some(b @ b'0'..=b'9')) => Some((a - b'0') * 10 + (b - b'0')),
+        (Some(a @ b'0' ..= b'9'), Some(b @ b'0' ..= b'9')) => Some((a - b'0') * 10 + (b - b'0')),
         _ => None,
     }
 }
@@ -73,7 +73,7 @@ const fn days_in(year: u16, month: u8) -> u8 {
 pub(crate) fn looks_like(t: &[u8]) -> bool {
     let digits =
         |r: core::ops::Range<usize>| t.get(r).is_some_and(|d| d.iter().all(u8::is_ascii_digit));
-    (digits(0..2) && t.get(2) == Some(&b':')) || (digits(0..4) && t.get(4) == Some(&b'-'))
+    (digits(0 .. 2) && t.get(2) == Some(&b':')) || (digits(0 .. 4) && t.get(4) == Some(&b'-'))
 }
 
 fn time(t: &[u8], i: &mut usize, v: Version) -> Option<Time> {
@@ -100,7 +100,7 @@ fn time(t: &[u8], i: &mut usize, v: Version) -> Option<Time> {
             if *i == start {
                 return None;
             }
-            for _ in (*i - start)..9 {
+            for _ in (*i - start) .. 9 {
                 nanosecond *= 10;
             }
         }
@@ -121,8 +121,8 @@ pub(crate) fn parse(t: &[u8], v: Version) -> Option<Datetime> {
     if t.get(2) == Some(&b':') {
         let time = time(t, &mut i, v)?;
         return (i == t.len()).then_some(Datetime {
-            date: None,
-            time: Some(time),
+            date:   None,
+            time:   Some(time),
             offset: None,
         });
     }
@@ -130,7 +130,7 @@ pub(crate) fn parse(t: &[u8], v: Version) -> Option<Datetime> {
     let (month, day) = (two(t, 5)?, two(t, 8)?);
     if t[4] != b'-'
         || t.get(7) != Some(&b'-')
-        || !(1..=12).contains(&month)
+        || !(1 ..= 12).contains(&month)
         || day == 0
         || day > days_in(year, month)
     {

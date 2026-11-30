@@ -19,7 +19,7 @@ fn fnv1a(name: &str) -> u32 {
 /// short names.
 fn a_colliding_pair() -> (String, String) {
     let mut seen = std::collections::HashMap::new();
-    for i in 0u32.. {
+    for i in 0u32 .. {
         let name = format!("k{i}");
         if let Some(other) = seen.insert(fnv1a(&name), name.clone()) {
             return (other, name);

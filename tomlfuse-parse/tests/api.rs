@@ -5,8 +5,20 @@
 use std::convert::Infallible;
 
 use tomlfuse_parse::{
-    nodes_for, parse, Entry, Error, ErrorKind, Exhausted, KeyPath, Lend, Node, Options, Scalar,
-    Str, Version, Visitor,
+    nodes_for,
+    parse,
+    Entry,
+    Error,
+    ErrorKind,
+    Exhausted,
+    KeyPath,
+    Lend,
+    Node,
+    Options,
+    Scalar,
+    Str,
+    Version,
+    Visitor,
 };
 
 /// Every string value read: decoded, and borrowed where it could be.
@@ -106,7 +118,7 @@ fn any_lend_of_nodes_reads_a_document() {
     struct Tail(Vec<Node>);
     impl Lend<Node> for Tail {
         fn lend(&mut self) -> &mut [Node] {
-            &mut self.0[1..]
+            &mut self.0[1 ..]
         }
     }
     let mut own = Tail(vec![Node::EMPTY; 6]);
@@ -150,15 +162,12 @@ fn strings_borrow_when_decoding_changes_nothing_and_decode_lazily_otherwise() {
         v.0.iter()
             .map(|(d, b)| (d.as_str(), b.as_deref()))
             .collect();
-    assert_eq!(
-        got,
-        [
-            ("plain", Some("plain")),
-            ("tab\there", None),
-            ("raw\\n", Some("raw\\n")),
-            ("folded", None)
-        ]
-    );
+    assert_eq!(got, [
+        ("plain", Some("plain")),
+        ("tab\there", None),
+        ("raw\\n", Some("raw\\n")),
+        ("folded", None)
+    ]);
 }
 
 #[test]
@@ -239,7 +248,7 @@ fn a_visitor_error_stops_the_read_at_the_event() {
         got,
         Err(Error {
             kind: ErrorKind::Visitor(Stopped),
-            at: 6,
+            at:   6,
         })
     );
     assert_eq!(v.seen, 1);
@@ -283,7 +292,7 @@ fn the_unit_visitor_checks_a_document_and_reads_nothing() {
         refused.map(|d| d.used()),
         Err(Error {
             kind: ErrorKind::DuplicateTable,
-            at: 5,
+            at:   5,
         })
     );
 }
@@ -292,12 +301,12 @@ fn the_unit_visitor_checks_a_document_and_reads_nothing() {
 fn an_error_says_what_and_where() {
     let e: Error = Error {
         kind: ErrorKind::DuplicateKey,
-        at: 6,
+        at:   6,
     };
     assert_eq!(e.to_string(), "a key defined twice at byte 6");
     let e = Error {
         kind: ErrorKind::Visitor("the visitor's own reason"),
-        at: 0,
+        at:   0,
     };
     assert_eq!(e.to_string(), "the visitor's own reason at byte 0");
 }
@@ -315,7 +324,7 @@ fn text_that_is_not_utf8_is_refused_where_it_stops_being_utf8() {
         got.map(|d| d.used()),
         Err(Error {
             kind: ErrorKind::InvalidUtf8,
-            at: 14,
+            at:   14,
         })
     );
 }
@@ -368,10 +377,10 @@ fn a_lend_left_dirty_by_an_earlier_read_reads_the_next_document_as_a_fresh_one_d
 
 #[test]
 fn a_lend_made_by_default_reads_as_one_of_empty_nodes() {
-    // An array of nodes from `Default`, as generic storage of a caller's makes it, reads a document as
-    // `Node::EMPTY` does.
-    // A read overwrites every slot it reads, so the read below passes for any `Default`; this is what
-    // ties `Default` to `EMPTY`.
+    // An array of nodes from `Default`, as generic storage of a caller's makes
+    // it, reads a document as `Node::EMPTY` does.
+    // A read overwrites every slot it reads, so the read below passes for any
+    // `Default`; this is what ties `Default` to `EMPTY`.
     assert_eq!(
         format!("{:?}", Node::default()),
         format!("{:?}", Node::EMPTY)

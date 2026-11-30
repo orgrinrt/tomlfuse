@@ -4,7 +4,16 @@
 //! basic key is compared decoded.
 
 use tomlfuse_parse::{
-    nodes_for, parse, Document, ErrorKind, Holds, KeyPath, Node, Options, Scalar, Version,
+    nodes_for,
+    parse,
+    Document,
+    ErrorKind,
+    Holds,
+    KeyPath,
+    Node,
+    Options,
+    Scalar,
+    Version,
 };
 
 fn read<'s, 'n>(text: &'s str, nodes: &'n mut Vec<Node>) -> Document<'s, 'n> {
@@ -126,8 +135,8 @@ fn a_path_is_read_whole_or_refused_where_it_stops_being_one() {
             "{bad:?}: {e:?}"
         );
     }
-    // a space after the last key is refused where it stands, as the end the path
-    // wanted there
+    // a space after the last key is refused where it stands, as the end the
+    // path wanted there
     assert_eq!(
         KeyPath::parse("a ", Version::V1_1_0).map_err(|e| (e.kind, e.at)),
         Err((ErrorKind::Expected("the end of the key path"), 1))

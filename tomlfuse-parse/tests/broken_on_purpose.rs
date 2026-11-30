@@ -26,7 +26,7 @@ use std::process::Command;
 #[derive(Debug, PartialEq)]
 struct Total {
     version: String,
-    valid: (usize, usize),
+    valid:   (usize, usize),
     invalid: (usize, usize),
 }
 
@@ -52,7 +52,7 @@ fn total(line: &str) -> Option<Total> {
     let invalid = rest.strip_suffix(" refused")?;
     Some(Total {
         version: version.to_string(),
-        valid: ratio(valid),
+        valid:   ratio(valid),
         invalid: ratio(invalid),
     })
 }
@@ -139,7 +139,7 @@ fn a_total_line_reads_back() {
         total("TOTAL 1.1.0: valid 212/218 passed, invalid 494/494 refused"),
         Some(Total {
             version: "1.1.0".into(),
-            valid: (212, 218),
+            valid:   (212, 218),
             invalid: (494, 494),
         })
     );

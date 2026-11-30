@@ -5,8 +5,7 @@
 use notko::lend::Exhausted;
 
 use crate::key::Key;
-use crate::tree;
-use crate::{Error, ErrorKind};
+use crate::{tree, Error, ErrorKind};
 
 pub(crate) const NONE: u32 = u32::MAX;
 
@@ -41,39 +40,39 @@ pub(crate) enum Kind {
 /// reader's own; a [`Document`](crate::Document) reads it.
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
-    pub(crate) first_child: u32,
+    pub(crate) first_child:  u32,
     pub(crate) next_sibling: u32,
-    pub(crate) last_child: u32,
-    pub(crate) key_start: u32,
-    pub(crate) key_end: u32,
-    pub(crate) value_start: u32,
-    pub(crate) value_end: u32,
-    pub(crate) hash: u32,
+    pub(crate) last_child:   u32,
+    pub(crate) key_start:    u32,
+    pub(crate) key_end:      u32,
+    pub(crate) value_start:  u32,
+    pub(crate) value_end:    u32,
+    pub(crate) hash:         u32,
     /// The root of the search tree over this node's keyed children.
-    pub(crate) tree: u32,
+    pub(crate) tree:         u32,
     /// This node's children in its parent's search tree.
-    pub(crate) left: u32,
-    pub(crate) right: u32,
-    pub(crate) level: u8,
-    pub(crate) kind: Kind,
+    pub(crate) left:         u32,
+    pub(crate) right:        u32,
+    pub(crate) level:        u8,
+    pub(crate) kind:         Kind,
 }
 
 impl Node {
     /// A slot holding nothing, to make a lend of nodes with.
     pub const EMPTY: Node = Node {
-        first_child: NONE,
+        first_child:  NONE,
         next_sibling: NONE,
-        last_child: NONE,
-        key_start: 0,
-        key_end: 0,
-        value_start: NONE,
-        value_end: NONE,
-        hash: 0,
-        tree: NONE,
-        left: NONE,
-        right: NONE,
-        level: 0,
-        kind: Kind::Value,
+        last_child:   NONE,
+        key_start:    0,
+        key_end:      0,
+        value_start:  NONE,
+        value_end:    NONE,
+        hash:         0,
+        tree:         NONE,
+        left:         NONE,
+        right:        NONE,
+        level:        0,
+        kind:         Kind::Value,
     };
 }
 
@@ -88,15 +87,15 @@ impl Default for Node {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Root {
     pub(crate) first: u32,
-    pub(crate) last: u32,
-    pub(crate) tree: u32,
+    pub(crate) last:  u32,
+    pub(crate) tree:  u32,
 }
 
 pub(crate) struct Index<'s, 'n> {
-    src: &'s str,
+    src:   &'s str,
     nodes: &'n mut [Node],
-    len: u32,
-    root: Root,
+    len:   u32,
+    root:  Root,
     /// Key comparisons the lookups and insertions have made.
     steps: u64,
 }
@@ -109,8 +108,8 @@ impl<'s, 'n> Index<'s, 'n> {
             len: 0,
             root: Root {
                 first: NONE,
-                last: NONE,
-                tree: NONE,
+                last:  NONE,
+                tree:  NONE,
             },
             steps: 0,
         }
@@ -182,7 +181,7 @@ impl<'s, 'n> Index<'s, 'n> {
     /// The child of `parent` (`NONE` for the root) named `key`.
     pub(crate) fn find(&mut self, parent: u32, key: &Key<'_>, hash: u32) -> Option<u32> {
         let keys = tree::Keys {
-            src: self.src,
+            src:   self.src,
             nodes: self.nodes,
         };
         let (found, steps) = keys.find(self.tree_of(parent), key.name(), key.raw(), hash);

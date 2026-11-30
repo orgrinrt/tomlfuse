@@ -76,7 +76,8 @@ fn builds(name: &str, body: &str) -> (bool, String) {
     built_with(name, body, None)
 }
 
-/// As [`builds`], with the library built with `fault` put in where one is given.
+/// As [`builds`], with the library built with `fault` put in where one is
+/// given.
 fn built_with(name: &str, body: &str, fault: Option<&str>) -> (bool, String) {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .parent()

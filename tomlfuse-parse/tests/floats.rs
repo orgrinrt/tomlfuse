@@ -30,7 +30,7 @@ fn float(value: &str) -> f64 {
         &mut nodes[..],
         &mut f,
     )
-    .unwrap_or_else(|e| panic!("{}: {e}", &value[..value.len().min(40)]));
+    .unwrap_or_else(|e| panic!("{}: {e}", &value[.. value.len().min(40)]));
     f.0.expect("a float was read")
 }
 
@@ -82,23 +82,28 @@ fn a_digit_past_the_ones_kept_still_breaks_a_tie() {
             format!(
                 "{}.{}",
                 underscored(tie),
-                underscored(&far[tie.len() + 1..])
+                underscored(&far[tie.len() + 1 ..])
             ),
             9_007_199_254_740_994.0,
         ),
     ] {
-        assert_eq!(float(&value), expected, "{}", &value[..value.len().min(40)]);
+        assert_eq!(
+            float(&value),
+            expected,
+            "{}",
+            &value[.. value.len().min(40)]
+        );
     }
 }
 
 #[test]
 fn underscores_never_change_the_value() {
-    let long: String = (0..1500)
+    let long: String = (0 .. 1500)
         .map(|i| char::from(b'0' + (i * 7 % 10) as u8))
         .collect();
     for value in [
         format!("3.{long}"),
-        format!("{}.5", &long[1..400]),
+        format!("{}.5", &long[1 .. 400]),
         format!("1.{long}e-300"),
         format!("1.{long}e+300"),
         format!("-2.{long}E5"),
@@ -109,7 +114,7 @@ fn underscores_never_change_the_value() {
         let sign = if int.starts_with('-') { "-" } else { "" };
         let int = int.trim_start_matches('-');
         let with = format!("{sign}{}.{}{exponent}", underscored(int), underscored(frac));
-        assert_eq!(float(&with).to_bits(), plain.to_bits(), "{}", &value[..40]);
+        assert_eq!(float(&with).to_bits(), plain.to_bits(), "{}", &value[.. 40]);
     }
 }
 
@@ -269,13 +274,13 @@ fn halfway(x: f64) -> (String, usize) {
     let mut n = Big::from(2 * m + 1);
     let e = e - 1;
     if e >= 0 {
-        for _ in 0..e {
+        for _ in 0 .. e {
             n.times(2);
         }
         (n.digits(), 0)
     } else {
         // 2^-k = 5^k / 10^k
-        for _ in 0..-e {
+        for _ in 0 .. -e {
             n.times(5);
         }
         (n.digits(), (-e) as usize)
@@ -287,8 +292,8 @@ fn literal(digits: &str, scale: usize) -> String {
     let exp = digits.len() as i64 - 1 - scale as i64;
     format!(
         "{}.{}e{exp}",
-        &digits[..1],
-        if digits.len() > 1 { &digits[1..] } else { "0" }
+        &digits[.. 1],
+        if digits.len() > 1 { &digits[1 ..] } else { "0" }
     )
 }
 

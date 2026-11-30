@@ -29,7 +29,7 @@ fn bound(n: u64) -> u64 {
 
 fn keys(n: usize, name: impl Fn(usize) -> String) -> String {
     let mut text = String::new();
-    for i in 0..n {
+    for i in 0 .. n {
         writeln!(text, "{} = 1", name(i)).expect("writes");
     }
     text
@@ -55,7 +55,7 @@ fn many_keys_in_the_root_cost_logarithmic_comparisons_each() {
 #[test]
 fn many_subtables_of_one_table_cost_logarithmic_comparisons_each() {
     let mut text = String::new();
-    for i in 0..N {
+    for i in 0 .. N {
         writeln!(text, "[a.t{i}]").expect("writes");
     }
     let got = comparisons(&text);

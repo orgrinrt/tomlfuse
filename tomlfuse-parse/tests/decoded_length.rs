@@ -57,7 +57,7 @@ fn every_single_character_escape_decodes_no_longer_than_it_is_written() {
 #[test]
 fn every_scalar_value_through_every_escape_that_names_it_decodes_no_longer() {
     let mut checked = 0usize;
-    for c in (0u32..=0x10_FFFF).filter_map(char::from_u32) {
+    for c in (0u32 ..= 0x10_FFFF).filter_map(char::from_u32) {
         let n = c as u32;
         let mut forms = vec![format!("\\U{n:08X}")];
         if n <= 0xFFFF {

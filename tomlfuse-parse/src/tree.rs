@@ -18,12 +18,12 @@ use crate::Node;
 
 /// What a tree reads of the index: the text its keys lie in, and its nodes.
 pub(crate) struct Keys<'a, 's> {
-    pub(crate) src: &'s str,
+    pub(crate) src:   &'s str,
     pub(crate) nodes: &'a [Node],
 }
 
 fn key_of<'s>(src: &'s str, node: &Node) -> Key<'s> {
-    Key::new(&src[node.key_start as usize..node.key_end as usize])
+    Key::new(&src[node.key_start as usize .. node.key_end as usize])
 }
 
 /// Where a name falls against node `n`: by hash, then by the decoded name,
