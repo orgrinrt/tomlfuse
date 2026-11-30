@@ -2,8 +2,12 @@
 
 use core::convert::Infallible;
 
-use crate::string::{self, Str, StrKind};
-use crate::{Error, ErrorKind, Spanned, Version};
+use murre_core::Text;
+use notko::Outcome;
+
+use crate::lex::{Lexed, Lexer, DOT};
+use crate::string::{Str, StrKind};
+use crate::{Error, ErrorKind, Version};
 
 /// One key of a path: bare, `"basic"` or `'literal'`, as written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +31,8 @@ impl<'s> Key<'s> {
     pub fn name(&self) -> Str<'s> {
         let r = self.raw;
         match r.as_bytes().first() {
-            Some(b'"') => Str::new(&r[1..r.len() - 1], StrKind::Basic),
-            Some(b'\'') => Str::new(&r[1..r.len() - 1], StrKind::Literal),
+            Some(b'"') => Str::new(&r[1 .. r.len() - 1], StrKind::Basic),
+            Some(b'\'') => Str::new(&r[1 .. r.len() - 1], StrKind::Literal),
             _ => Str::new(r, StrKind::Literal),
         }
     }
@@ -64,32 +68,42 @@ impl<'s> KeyPath<'s> {
     /// or dot, at the end of a path that ends on a dot, or at the first of the
     /// spaces it ends on.
     pub fn parse(text: &'s str, version: Version) -> Result<Self, Error> {
-        match path::<Infallible>(text, 0, version) {
+        let Outcome::Ok(admitted) = Text::new(text) else {
+            return Err(Error {
+                kind: ErrorKind::TooLong,
+                at:   0,
+            });
+        };
+        let mut lx = Lexer::new(admitted, version);
+        match path::<Infallible>(&mut lx).map(|p| (p, lx.at())) {
             Ok((p, end)) if end == text.len() => Ok(p),
             Ok((_, end)) => {
-                let rest = &text.as_bytes()[end..];
+                let rest = &text.as_bytes()[end ..];
                 let blank = rest
                     .iter()
                     .take_while(|c| matches!(c, b' ' | b'\t'))
                     .count();
                 // Space up to the end of the text stands where the path should
-                // have ended; space before anything else is where a dot was due.
+                // have ended; space before anything else is where a dot was
+                // due.
                 Err(if blank == rest.len() {
                     Error {
                         kind: ErrorKind::Expected("the end of the key path"),
-                        at: end,
+                        at:   end,
                     }
                 } else {
                     Error {
                         kind: ErrorKind::Expected("a dot or the end of the key path"),
-                        at: end + blank,
+                        at:   end + blank,
                     }
                 })
             },
-            Err((kind, at)) => Err(Error {
-                kind,
-                at,
-            }),
+            Err((kind, at)) => {
+                Err(Error {
+                    kind,
+                    at,
+                })
+            },
         }
     }
 
@@ -111,63 +125,38 @@ impl<'s> Iterator for Keys<'s> {
     type Item = Key<'s>;
 
     fn next(&mut self) -> Option<Key<'s>> {
-        let r = self.rest.trim_start_matches([' ', '\t', '.']);
-        let b = r.as_bytes();
-        let end = match b.first()? {
-            q @ (b'"' | b'\'') => {
-                let mut i = 1;
-                while b[i] != *q {
-                    i += if *q == b'"' && b[i] == b'\\' { 2 } else { 1 };
-                }
-                i + 1
-            },
-            _ => b.iter().position(|c| !bare(*c)).unwrap_or(b.len()),
+        // The path was read whole already, so its rest is short enough to admit
+        // and every key in it reads; the version does not change where a key
+        // ends.
+        let Outcome::Ok(rest) = Text::new(self.rest) else {
+            return None;
         };
-        let (key, rest) = r.split_at(end);
-        self.rest = rest;
-        Some(Key::new(key))
+        let mut lx = Lexer::new(rest, Version::V1_1_0);
+        lx.space();
+        lx.punct(DOT);
+        lx.space();
+        let key = lx.key::<Infallible>().ok()?;
+        let (start, end) = (key.span.start.at(), key.span.end.at());
+        self.rest = &self.rest[end ..];
+        Some(Key::new(&rest.str()[start .. end]))
     }
 }
 
-pub(crate) fn bare(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
-}
-
-/// Reads a key path starting at `at`; gives the path and the offset after
-/// its last key.
-pub(crate) fn path<E>(s: &str, at: usize, v: Version) -> Spanned<KeyPath<'_>, E> {
-    let b = s.as_bytes();
-    let mut i = at;
+/// Reads a key path where `lx` is; leaves it after the path's last key.
+pub(crate) fn path<'s, E>(lx: &mut Lexer<'s>) -> Lexed<KeyPath<'s>, E> {
+    let start = lx.at();
     loop {
-        i = match b.get(i) {
-            Some(b'"') => string::basic(s, i, v)?.1,
-            Some(b'\'') => string::literal(s, i)?.1,
-            Some(&c) if bare(c) => {
-                let mut j = i;
-                while b.get(j).is_some_and(|c| bare(*c)) {
-                    j += 1;
-                }
-                j
-            },
-            _ => return Err((ErrorKind::Expected("key"), i)),
-        };
-        let mut j = i;
-        while matches!(b.get(j), Some(b' ' | b'\t')) {
-            j += 1;
+        lx.key()?;
+        let end = lx.at();
+        let mut ahead = *lx;
+        ahead.space();
+        if ahead.punct(DOT).is_none() {
+            return Ok(KeyPath {
+                raw: &lx.text().str()[start .. end],
+            });
         }
-        if b.get(j) != Some(&b'.') {
-            return Ok((
-                KeyPath {
-                    raw: &s[at..i],
-                },
-                i,
-            ));
-        }
-        j += 1;
-        while matches!(b.get(j), Some(b' ' | b'\t')) {
-            j += 1;
-        }
-        i = j;
+        ahead.space();
+        *lx = ahead;
     }
 }
 

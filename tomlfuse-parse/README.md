@@ -4,7 +4,7 @@
 
 > A TOML 1.0 and 1.1 reader with no std and no allocator, giving events and a document over the caller's own text.
 
-It reads one document from bytes you hold, tells a [`Visitor`] what it says in the order it says it, and leaves the whole document in an index you lend it, so the [`Document`] it gives back can be asked things afterwards too. It passes every valid and invalid case of the official toml-test suite for both TOML 1.0.0 and 1.1.0, as version 2.14.1 of the `toml-test-data` crate carries them, and builds on stable Rust from 1.88 on. The one dependency is [`notko`](https://crates.io/crates/notko), for the [`Lend`] contract the index is taken through.
+It reads one document from bytes you hold, tells a [`Visitor`] what it says in the order it says it, and leaves the whole document in an index you lend it, so the [`Document`] it gives back can be asked things afterwards too. It passes every valid and invalid case of the official toml-test suite for both TOML 1.0.0 and 1.1.0, as version 2.14.1 of the `toml-test-data` crate carries them. The text is read into tokens of [`murre-core`](https://github.com/orgrinrt/murre)'s vocabulary, the same tokens, spans and trivia murre's other readers use, and the index is taken through [`notko`](https://crates.io/crates/notko)'s [`Lend`] contract. murre-core builds on a pinned nightly, so this crate does too.
 
 ## Status
 

@@ -1,6 +1,6 @@
-//! Strings: validated while read, decoded only when asked.
+//! Strings: validated by the token stage, decoded only when asked.
 
-use crate::{ErrorKind, Spanned, Version};
+use crate::lex::{Token, BASIC, ML_BASIC, ML_LITERAL};
 
 /// Which of the four string forms a [`Str`] was written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub enum StrKind {
 /// A CRLF inside a multi-line string decodes as LF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Str<'s> {
-    raw: &'s str,
+    raw:  &'s str,
     kind: StrKind,
 }
 
@@ -52,7 +52,7 @@ impl<'s> Str<'s> {
     /// The decoded characters, one at a time, with no buffer.
     pub const fn chars(&self) -> StrChars<'s> {
         StrChars {
-            rest: self.raw,
+            rest:    self.raw,
             escapes: self.escapes(),
         }
     }
@@ -83,9 +83,9 @@ impl<'s> Str<'s> {
         }
         let mut at = 0;
         for c in self.chars() {
-            at += c.encode_utf8(&mut buf[at..]).len();
+            at += c.encode_utf8(&mut buf[at ..]).len();
         }
-        core::str::from_utf8(&buf[..at]).map_err(|_| need)
+        core::str::from_utf8(&buf[.. at]).map_err(|_| need)
     }
 
     /// Equal as decoded strings, whatever forms the two were written in.
@@ -97,7 +97,7 @@ impl<'s> Str<'s> {
 /// The decoded characters of a [`Str`].
 #[derive(Clone, Debug)]
 pub struct StrChars<'s> {
-    rest: &'s str,
+    rest:    &'s str,
     escapes: bool,
 }
 
@@ -153,128 +153,24 @@ impl Iterator for StrChars<'_> {
     }
 }
 
-type Scan<'s, E> = Spanned<Str<'s>, E>;
-
-fn control(b: u8) -> bool {
-    (b < 0x20 && b != b'\t') || b == 0x7F
-}
-
-/// Validates an escape whose backslash is at `at`; gives the offset after.
-fn escape<E>(b: &[u8], at: usize, v: Version) -> Result<usize, (ErrorKind<E>, usize)> {
-    let width = match b.get(at + 1) {
-        Some(b'b' | b't' | b'n' | b'f' | b'r' | b'"' | b'\\') => return Ok(at + 2),
-        Some(b'e') if v == Version::V1_1_0 => return Ok(at + 2),
-        Some(b'x') if v == Version::V1_1_0 => 2,
-        Some(b'u') => 4,
-        Some(b'U') => 8,
-        _ => return Err((ErrorKind::InvalidEscape, at)),
+/// The string a string token of `text` holds: its content between the
+/// delimiters, with the newline right after an opening `"""` or `'''` left out.
+pub(crate) fn of_token(text: &str, t: Token) -> Str<'_> {
+    let s = &text[t.span.start.at() .. t.span.end.at()];
+    let (quotes, kind) = match t.tok {
+        BASIC => (1, StrKind::Basic),
+        ML_BASIC => (3, StrKind::MlBasic),
+        ML_LITERAL => (3, StrKind::MlLiteral),
+        _ => (1, StrKind::Literal),
     };
-    let start = at + 2;
-    let end = start + width;
-    let digits = b
-        .get(start..end)
-        .ok_or((ErrorKind::InvalidUnicodeEscape, at))?;
-    if !digits.iter().all(u8::is_ascii_hexdigit) {
-        return Err((ErrorKind::InvalidUnicodeEscape, at));
-    }
-    let mut n: u32 = 0;
-    for d in digits {
-        n = n * 16 + (*d as char).to_digit(16).unwrap_or(0);
-    }
-    if char::from_u32(n).is_none() {
-        return Err((ErrorKind::InvalidUnicodeEscape, at));
-    }
-    Ok(end)
-}
-
-/// A `"..."` string opening at `at`.
-pub(crate) fn basic<E>(s: &str, at: usize, v: Version) -> Scan<'_, E> {
-    let b = s.as_bytes();
-    let start = at + 1;
-    let mut i = start;
-    loop {
-        match b.get(i) {
-            None | Some(b'\n') => return Err((ErrorKind::UnterminatedString, i)),
-            Some(b'"') => return Ok((Str::new(&s[start..i], StrKind::Basic), i + 1)),
-            Some(b'\\') => i = escape(b, i, v)?,
-            Some(&c) if control(c) => return Err((ErrorKind::ControlCharacter, i)),
-            Some(_) => i += 1,
-        }
-    }
-}
-
-/// A `'...'` string opening at `at`.
-pub(crate) fn literal<E>(s: &str, at: usize) -> Scan<'_, E> {
-    let b = s.as_bytes();
-    let start = at + 1;
-    let mut i = start;
-    loop {
-        match b.get(i) {
-            None | Some(b'\n') => return Err((ErrorKind::UnterminatedString, i)),
-            Some(b'\'') => return Ok((Str::new(&s[start..i], StrKind::Literal), i + 1)),
-            Some(&c) if control(c) => return Err((ErrorKind::ControlCharacter, i)),
-            Some(_) => i += 1,
-        }
-    }
-}
-
-/// The offset after a newline at `i`, if one is there.
-fn newline(b: &[u8], i: usize) -> Option<usize> {
-    match b.get(i) {
-        Some(b'\n') => Some(i + 1),
-        Some(b'\r') if b.get(i + 1) == Some(&b'\n') => Some(i + 2),
-        _ => None,
-    }
-}
-
-/// A `"""..."""` or `'''...'''` string opening at `at`.
-pub(crate) fn multiline<E>(s: &str, at: usize, quote: u8, v: Version) -> Scan<'_, E> {
-    let b = s.as_bytes();
-    let escapes = quote == b'"';
-    let mut i = at + 3;
-    if let Some(after) = newline(b, i) {
-        i = after;
-    }
-    let start = i;
-    loop {
-        match b.get(i) {
-            None => return Err((ErrorKind::UnterminatedString, i)),
-            Some(&q) if q == quote => {
-                let mut run = 0;
-                while b.get(i + run) == Some(&quote) {
-                    run += 1;
-                }
-                if run < 3 {
-                    i += run;
-                    continue;
-                }
-                if run > 5 {
-                    return Err((ErrorKind::Expected("end of string"), i + 5));
-                }
-                let end = i + run - 3;
-                let kind = if escapes { StrKind::MlBasic } else { StrKind::MlLiteral };
-                return Ok((Str::new(&s[start..end], kind), i + run));
-            },
-            Some(b'\\') if escapes => {
-                let mut j = i + 1;
-                while matches!(b.get(j), Some(b' ' | b'\t')) {
-                    j += 1;
-                }
-                if let Some(after) = newline(b, j) {
-                    i = after;
-                } else if j > i + 1 {
-                    return Err((ErrorKind::InvalidEscape, i));
-                } else {
-                    i = escape(b, i, v)?;
-                }
-            },
-            Some(b'\n') => i += 1,
-            Some(b'\r') => match newline(b, i) {
-                Some(after) => i = after,
-                None => return Err((ErrorKind::BareCarriageReturn, i)),
-            },
-            Some(&c) if control(c) => return Err((ErrorKind::ControlCharacter, i)),
-            Some(_) => i += 1,
-        }
-    }
+    let body = &s[quotes .. s.len() - quotes];
+    let body = match quotes {
+        3 => {
+            body.strip_prefix("\r\n")
+                .or_else(|| body.strip_prefix('\n'))
+                .unwrap_or(body)
+        },
+        _ => body,
+    };
+    Str::new(body, kind)
 }

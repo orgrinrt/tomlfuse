@@ -1,35 +1,7 @@
-//! Bare values: booleans, integers in every base, floats, and the token
-//! scan that hands dates and times on.
+//! Bare values: booleans, integers in every base and floats, decoded from the
+//! bare word the token stage read; dates and times are handed on.
 
 use crate::{datetime, ErrorKind, Scalar, Version};
-
-fn token_byte(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b':' | b'+' | b'-')
-}
-
-/// The end of the bare value token starting at `at`. A date followed by a
-/// space and a time is one token.
-pub(crate) fn token_end(b: &[u8], at: usize) -> usize {
-    let mut i = at;
-    while b.get(i).is_some_and(|c| token_byte(*c)) {
-        i += 1;
-    }
-    let t = &b[at..i];
-    let digit = |j: usize| b.get(j).is_some_and(u8::is_ascii_digit);
-    if t.len() == 10
-        && datetime::looks_like(t)
-        && b.get(i) == Some(&b' ')
-        && digit(i + 1)
-        && digit(i + 2)
-        && b.get(i + 3) == Some(&b':')
-    {
-        i += 1;
-        while b.get(i).is_some_and(|c| token_byte(*c)) {
-            i += 1;
-        }
-    }
-    i
-}
 
 /// Digits of `radix` with single underscores between them, from `at`;
 /// gives the offset after them.
@@ -57,7 +29,7 @@ fn radix_integer<E>(t: &[u8], radix: u32) -> Result<i64, ErrorKind<E>> {
         return Err(ErrorKind::InvalidValue);
     }
     let mut n: i64 = 0;
-    for c in &t[2..] {
+    for c in &t[2 ..] {
         if let Some(d) = (*c as char).to_digit(radix) {
             n = n
                 .checked_mul(i64::from(radix))
@@ -111,8 +83,8 @@ fn float<E>(t: &[u8]) -> Result<f64, ErrorKind<E>> {
             .ok_or(ErrorKind::InvalidValue)
     };
     let (negative, body) = match t.first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
+        Some(b'-') => (true, &t[1 ..]),
+        Some(b'+') => (false, &t[1 ..]),
         _ => (false, t),
     };
     let mut buf = [0u8; SIGNIFICANT + 32];
@@ -176,10 +148,10 @@ fn float<E>(t: &[u8]) -> Result<f64, ErrorKind<E>> {
             break;
         }
     }
-    for &c in digits[..d].iter().rev() {
+    for &c in digits[.. d].iter().rev() {
         put(&mut buf, c);
     }
-    decode(&buf[..n])
+    decode(&buf[.. n])
 }
 
 /// Decodes a whole bare value token.

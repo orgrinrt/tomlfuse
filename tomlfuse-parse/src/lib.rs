@@ -3,10 +3,9 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 // Fault arms, compiled only under `--cfg tomlfuse_parse_fault`, which a few
-// tests pass on builds of their own to show they notice: a feature gate the
-// oldest supported Rust refuses, the library taking an allocator, and two
+// tests pass on builds of their own to show they notice: the library taking
+// an allocator, a duplicate key taken again, a misdecoded escape, and two
 // names with one hash taken for one name.
-#![cfg_attr(tomlfuse_parse_fault = "feature_gate", feature(never_type))]
 
 #[cfg(tomlfuse_parse_fault = "alloc")]
 extern crate alloc;
@@ -15,6 +14,7 @@ mod datetime;
 mod document;
 mod index;
 mod key;
+mod lex;
 mod number;
 mod parser;
 mod string;
@@ -23,17 +23,14 @@ mod tree;
 use core::convert::Infallible;
 use core::fmt;
 
-pub use notko::lend::{Exhausted, Lend};
-
 pub use datetime::{Date, Datetime, Offset, Time};
 pub use document::{Children, Document, Entry, Holds};
 pub use index::Node;
 pub use key::{Key, KeyPath, Keys};
+use murre_core::Text;
+pub use notko::lend::{Exhausted, Lend};
+use notko::Outcome;
 pub use string::{Str, StrChars, StrKind};
-
-/// What a scan of one piece of the text gives: the piece and the offset after
-/// it, or why it was refused and where.
-type Spanned<T, E> = Result<(T, usize), (ErrorKind<E>, usize)>;
 
 /// The version of the TOML specification a document is read against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +47,7 @@ pub enum Version {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     /// The specification the document is read against.
-    pub version: Version,
+    pub version:   Version,
     /// How deep arrays and inline tables may nest. Nesting is read without
     /// recursion, so this bounds the document and not the stack: a read takes
     /// the same stack at any depth.
@@ -158,7 +155,7 @@ pub struct Error<E = Infallible> {
     /// What was wrong.
     pub kind: ErrorKind<E>,
     /// The byte offset into the text.
-    pub at: usize,
+    pub at:   usize,
 }
 
 /// What was wrong with a document, or the visitor's reason for stopping.
@@ -228,11 +225,13 @@ impl<E: fmt::Display> fmt::Display for ErrorKind<E> {
             Self::DuplicateTable => f.write_str("a table defined twice"),
             Self::CannotExtend => f.write_str("a key path through something it may not extend"),
             Self::TooDeep => f.write_str("arrays and inline tables nested too deep"),
-            Self::Exhausted(e) => write!(
-                f,
-                "the index is full at {} nodes, and wants at least {}",
-                e.had, e.wanted
-            ),
+            Self::Exhausted(e) => {
+                write!(
+                    f,
+                    "the index is full at {} nodes, and wants at least {}",
+                    e.had, e.wanted
+                )
+            },
             Self::Visitor(e) => e.fmt(f),
         }
     }
@@ -287,20 +286,25 @@ pub fn parse<'s, 'n, L: Lend<Node> + ?Sized, V: Visitor<'s>>(
         Err(e) => {
             return Err(Error {
                 kind: ErrorKind::InvalidUtf8,
-                at: e.valid_up_to(),
+                at:   e.valid_up_to(),
             });
         },
     };
-    if too_long(src.len()) {
-        return Err(Error {
-            kind: ErrorKind::TooLong,
-            at: 0,
-        });
-    }
-    parser::Parser::new(src, options, nodes, visitor).document()
+    let text = match Text::new(src) {
+        Outcome::Ok(text) if !too_long(src.len()) => text,
+        _ => {
+            return Err(Error {
+                kind: ErrorKind::TooLong,
+                at:   0,
+            });
+        },
+    };
+    parser::Parser::new(text, options, nodes, visitor).document()
 }
 
-/// Whether a text is too long for the index's 32-bit offsets.
+/// Whether a text is too long for the index. murre-core's door admits a text of
+/// `u32::MAX` bytes; the index keeps `u32::MAX` as the offset no node has, so
+/// it takes one byte less.
 const fn too_long(len: usize) -> bool {
     len >= u32::MAX as usize
 }

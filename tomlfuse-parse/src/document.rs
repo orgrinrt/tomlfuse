@@ -3,9 +3,13 @@
 
 use core::ops::Range;
 
+use murre_core::Text;
+use notko::Outcome;
+
 use crate::index::{Kind, Root, NONE};
 use crate::key::{hash_name, Key, KeyPath};
-use crate::parser::scalar_at;
+use crate::lex::Lexer;
+use crate::parser::scalar;
 use crate::string::{Str, StrKind};
 use crate::tree::Keys;
 use crate::{Node, Scalar, Version};
@@ -17,12 +21,12 @@ use crate::{Node, Scalar, Version};
 /// spans of it, and a scalar is decoded when it is asked for.
 #[derive(Clone, Copy, Debug)]
 pub struct Document<'s, 'n> {
-    src: &'s str,
+    src:     &'s str,
     version: Version,
-    nodes: &'n [Node],
-    span: Option<(usize, usize)>,
-    root: Root,
-    steps: u64,
+    nodes:   &'n [Node],
+    span:    Option<(usize, usize)>,
+    root:    Root,
+    steps:   u64,
 }
 
 /// What an entry of a document holds.
@@ -46,13 +50,13 @@ pub enum Holds {
 pub struct Entry<'s, 'n> {
     doc: Document<'s, 'n>,
     /// The node, or `NONE` for the root.
-    n: u32,
+    n:   u32,
 }
 
 /// The children of an [`Entry`], in the order the text has them.
 #[derive(Clone, Debug)]
 pub struct Children<'s, 'n> {
-    doc: Document<'s, 'n>,
+    doc:  Document<'s, 'n>,
     next: u32,
 }
 
@@ -103,7 +107,7 @@ impl<'s, 'n> Document<'s, 'n> {
     pub const fn root(&self) -> Entry<'s, 'n> {
         Entry {
             doc: *self,
-            n: NONE,
+            n:   NONE,
         }
     }
 
@@ -144,7 +148,7 @@ impl<'s, 'n> Entry<'s, 'n> {
     /// The span of its key in the text, as [`Entry::key`] has it.
     pub fn key_span(&self) -> Option<Range<usize>> {
         let node = self.node()?;
-        (node.key_end > node.key_start).then_some(node.key_start as usize..node.key_end as usize)
+        (node.key_end > node.key_start).then_some(node.key_start as usize .. node.key_end as usize)
     }
 
     /// The span of its value in the text. A key's is the value after its
@@ -154,9 +158,9 @@ impl<'s, 'n> Entry<'s, 'n> {
     /// array of tables, and a root with no pairs have none.
     pub fn value_span(&self) -> Option<Range<usize>> {
         let Some(node) = self.node() else {
-            return self.doc.span.map(|(a, b)| a..b);
+            return self.doc.span.map(|(a, b)| a .. b);
         };
-        (node.value_start != NONE).then_some(node.value_start as usize..node.value_end as usize)
+        (node.value_start != NONE).then_some(node.value_start as usize .. node.value_end as usize)
     }
 
     /// The text of its value, as [`Entry::value_span`] has it.
@@ -188,10 +192,12 @@ impl<'s, 'n> Entry<'s, 'n> {
         if self.holds() != Holds::Scalar {
             return None;
         }
-        let start = self.value_span()?.start;
-        scalar_at::<core::convert::Infallible>(self.doc.src, start, self.doc.version)
-            .ok()
-            .map(|(s, _)| s)
+        // The value read again from where it starts, by the same token stage
+        // that read it first.
+        let Outcome::Ok(rest) = Text::new(&self.doc.src[self.value_span()?.start ..]) else {
+            return None;
+        };
+        scalar::<core::convert::Infallible>(&mut Lexer::new(rest, self.doc.version)).ok()
     }
 
     /// Its keys, elements or items, in the order the text has them.
@@ -230,13 +236,15 @@ impl<'s, 'n> Entry<'s, 'n> {
             None => self.doc.root.tree,
         };
         let keys = Keys {
-            src: self.doc.src,
+            src:   self.doc.src,
             nodes: self.doc.nodes,
         };
         let (found, _) = keys.find(tree, name, raw, hash);
-        found.map(|n| Entry {
-            doc: self.doc,
-            n,
+        found.map(|n| {
+            Entry {
+                doc: self.doc,
+                n,
+            }
         })
     }
 

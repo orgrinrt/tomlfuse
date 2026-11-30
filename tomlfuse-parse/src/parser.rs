@@ -1,110 +1,107 @@
-//! The reader: one pass over the text, recursive descent for values.
+//! The reader: one pass over the token stage's tokens, without recursion for
+//! values.
+
+use murre_core::{Text, Tok};
 
 use crate::document::Document;
 use crate::index::{Index, Kind, NONE};
 use crate::key::{self, KeyPath};
-use crate::string::{self, Str};
-use crate::{number, Error, ErrorKind, Node, Options, Scalar, Spanned, Version, Visitor};
+use crate::lex::{
+    Lexed,
+    Lexer,
+    BARE,
+    COMMA,
+    COMMENT,
+    EOF,
+    EQUALS,
+    L_BRACE,
+    L_BRACKET,
+    NEWLINE,
+    R_BRACE,
+    R_BRACKET,
+};
+use crate::{number, string, Error, ErrorKind, Node, Options, Scalar, Version, Visitor};
 
 type Read<T, E> = Result<T, Error<E>>;
 
-/// The scalar written at `at`: a string of any quoting, a number, a boolean
-/// or a date and time, and the offset after it.
-pub(crate) fn scalar_at<'s, E>(src: &'s str, at: usize, v: Version) -> Spanned<Scalar<'s>, E> {
-    let b = src.as_bytes();
-    let s: Spanned<Str<'s>, E> = match b.get(at) {
-        Some(q @ (b'"' | b'\'')) if b[at..].starts_with(&[*q, *q, *q]) => {
-            string::multiline(src, at, *q, v)
-        },
-        Some(b'"') => string::basic(src, at, v),
-        Some(b'\'') => string::literal(src, at),
-        _ => {
-            let end = number::token_end(b, at);
-            if end == at {
-                return Err((ErrorKind::Expected("value"), at));
-            }
-            return match number::scalar(&b[at..end], v) {
-                Ok(scalar) => Ok((scalar, end)),
-                Err(kind) => Err((kind, at)),
-            };
-        },
-    };
-    s.map(|(s, end)| (Scalar::String(s), end))
+/// The scalar value where `lx` is, a string of any quoting, a number, a boolean
+/// or a date and time; leaves it after the value.
+pub(crate) fn scalar<'s, E>(lx: &mut Lexer<'s>) -> Lexed<Scalar<'s>, E> {
+    let start = lx.at();
+    let t = lx.value()?;
+    let text = lx.text().str();
+    if t.tok != BARE {
+        return Ok(Scalar::String(string::of_token(text, t)));
+    }
+    let word = &text.as_bytes()[t.span.start.at() .. t.span.end.at()];
+    number::scalar(word, lx.version()).map_err(|kind| (kind, start))
 }
 
 pub(crate) struct Parser<'s, 'n, 'v, V> {
-    src: &'s str,
-    b: &'s [u8],
-    pos: usize,
+    lex:     Lexer<'s>,
     options: Options,
-    index: Index<'s, 'n>,
+    index:   Index<'s, 'n>,
     visitor: &'v mut V,
     /// The table pairs go into: the root (`NONE`) until the first header.
-    table: u32,
+    table:   u32,
     /// Where the root's first pair starts and its last pair ends.
-    root: Option<(usize, usize)>,
+    root:    Option<(usize, usize)>,
 }
 
 impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
     pub(crate) fn new(
-        src: &'s str,
+        text: Text<'s>,
         options: Options,
         nodes: &'n mut [Node],
         visitor: &'v mut V,
     ) -> Self {
-        let pos = if src.starts_with('\u{feff}') { 3 } else { 0 };
         Self {
-            src,
-            b: src.as_bytes(),
-            pos,
+            lex: Lexer::document(text, options.version),
             options,
-            index: Index::new(src, nodes),
+            index: Index::new(text.str(), nodes),
             visitor,
             table: NONE,
             root: None,
         }
     }
 
+    const fn at(&self) -> usize {
+        self.lex.at()
+    }
+
     const fn err(&self, kind: ErrorKind<V::Error>) -> Error<V::Error> {
         Error {
             kind,
-            at: self.pos,
+            at: self.at(),
         }
     }
 
     /// What the visitor said of an event noticed at `at`.
     fn told(r: Result<(), V::Error>, at: usize) -> Read<(), V::Error> {
-        r.map_err(|e| Error {
-            kind: ErrorKind::Visitor(e),
-            at,
+        r.map_err(|e| {
+            Error {
+                kind: ErrorKind::Visitor(e),
+                at,
+            }
         })
     }
 
-    fn lift<T>(&mut self, r: Spanned<T, V::Error>) -> Read<T, V::Error> {
-        match r {
-            Ok((t, end)) => {
-                self.pos = end;
-                Ok(t)
-            },
-            Err((kind, at)) => Err(Error {
+    /// A step of the token stage, its refusal made an error.
+    fn lift<T>(r: Lexed<T, V::Error>) -> Read<T, V::Error> {
+        r.map_err(|(kind, at)| {
+            Error {
                 kind,
                 at,
-            }),
-        }
+            }
+        })
     }
 
-    fn peek(&self) -> Option<u8> {
-        self.b.get(self.pos).copied()
+    fn eat(&mut self, tok: Tok) -> bool {
+        self.lex.punct(tok).is_some()
     }
 
-    fn eat(&mut self, c: u8) -> bool {
-        let hit = self.peek() == Some(c);
-        self.pos += usize::from(hit);
-        hit
-    }
-
-    fn expect(&mut self, c: u8, what: &'static str) -> Read<(), V::Error> {
-        if self.eat(c) {
+    fn expect(&mut self, tok: Tok, what: &'static str) -> Read<(), V::Error> {
+        if self.eat(tok) {
             Ok(())
         } else {
             Err(self.err(ErrorKind::Expected(what)))
@@ -112,41 +109,20 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
     }
 
     fn ws(&mut self) {
-        while matches!(self.peek(), Some(b' ' | b'\t')) {
-            self.pos += 1;
-        }
+        self.lex.space();
     }
 
-    /// A `#` comment up to, not including, its newline.
+    /// A comment, where one is next.
     fn comment(&mut self) -> Read<(), V::Error> {
-        self.pos += 1;
-        loop {
-            match self.peek() {
-                None | Some(b'\n') => return Ok(()),
-                Some(b'\r') if self.b.get(self.pos + 1) == Some(&b'\n') => return Ok(()),
-                Some(c) if (c < 0x20 && c != b'\t') || c == 0x7F => {
-                    return Err(self.err(ErrorKind::ControlCharacter));
-                },
-                Some(_) => self.pos += 1,
-            }
-        }
+        Self::lift(self.lex.comment()).map(drop)
     }
 
     /// A newline, or the end of the text.
     fn newline(&mut self) -> Read<bool, V::Error> {
-        match self.peek() {
-            None => Ok(true),
-            Some(b'\n') => {
-                self.pos += 1;
-                Ok(true)
-            },
-            Some(b'\r') if self.b.get(self.pos + 1) == Some(&b'\n') => {
-                self.pos += 2;
-                Ok(true)
-            },
-            Some(b'\r') => Err(self.err(ErrorKind::BareCarriageReturn)),
-            Some(_) => Ok(false),
+        if self.lex.ahead() == EOF {
+            return Ok(true);
         }
+        Self::lift(self.lex.newline()).map(|t| t.is_some())
     }
 
     /// Spaces, newlines and comments, where an array allows them, and an
@@ -154,10 +130,8 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
     fn blank(&mut self) -> Read<(), V::Error> {
         loop {
             self.ws();
-            if self.peek() == Some(b'#') {
-                self.comment()?;
-            }
-            if self.peek().is_none() || !self.newline()? {
+            self.comment()?;
+            if self.lex.ahead() == EOF || !self.newline()? {
                 return Ok(());
             }
         }
@@ -166,33 +140,32 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
     pub(crate) fn document(mut self) -> Read<Document<'s, 'n>, V::Error> {
         loop {
             self.ws();
-            match self.peek() {
-                None => {
+            match self.lex.ahead() {
+                EOF => {
                     let used = self.index.len() as usize;
-                    let (src, version, span) = (self.src, self.options.version, self.root);
+                    let src = self.lex.text().str();
+                    let (version, span) = (self.options.version, self.root);
                     let (root, steps) = (self.index.root(), self.index.steps());
-                    let nodes = &self.index.into_nodes()[..used];
+                    let nodes = &self.index.into_nodes()[.. used];
                     return Ok(Document::new(src, version, nodes, span, root, steps));
                 },
-                Some(b'#') => self.comment()?,
-                Some(b'\n' | b'\r') => {},
-                Some(b'[') => self.header()?,
-                Some(_) => {
+                COMMENT => self.comment()?,
+                NEWLINE => {},
+                L_BRACKET => self.header()?,
+                _ => {
                     let table = self.table;
-                    let start = self.pos;
+                    let start = self.at();
                     self.pair(table, 0)?;
                     if table == NONE {
                         let first = self.root.map_or(start, |r| r.0);
-                        self.root = Some((first, self.pos));
+                        self.root = Some((first, self.at()));
                     } else {
-                        self.index.close(table, self.pos);
+                        self.index.close(table, self.at());
                     }
                 },
             }
             self.ws();
-            if self.peek() == Some(b'#') {
-                self.comment()?;
-            }
+            self.comment()?;
             if !self.newline()? {
                 return Err(self.err(ErrorKind::Expected("newline")));
             }
@@ -200,21 +173,19 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
     }
 
     fn header(&mut self) -> Read<(), V::Error> {
-        let start = self.pos;
-        self.pos += 1;
-        let array = self.eat(b'[');
+        let start = self.at();
+        self.eat(L_BRACKET);
+        let array = self.eat(L_BRACKET);
         self.ws();
-        let at = self.pos;
-        let path = key::path(self.src, at, self.options.version);
-        let path = self.lift(path)?;
+        let path = Self::lift(key::path(&mut self.lex))?;
         self.ws();
-        self.expect(b']', "]")?;
+        self.expect(R_BRACKET, "]")?;
         if array {
-            self.expect(b']', "]]")?;
+            self.expect(R_BRACKET, "]]")?;
         }
         self.define_header(path, array)?;
         self.index.open(self.table, start);
-        self.index.close(self.table, self.pos);
+        self.index.close(self.table, self.at());
         let told = if array {
             self.visitor.array_of_tables_header(path)
         } else {
@@ -224,12 +195,13 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
     }
 
     fn define_header(&mut self, path: KeyPath<'s>, array: bool) -> Read<(), V::Error> {
+        let src = self.lex.text().str();
         let mut parent = NONE;
         let mut keys = path.keys().peekable();
         while let Some(k) = keys.next() {
             let last = keys.peek().is_none();
             let hash = k.hash();
-            let at = k.raw().as_ptr() as usize - self.src.as_ptr() as usize;
+            let at = k.raw().as_ptr() as usize - src.as_ptr() as usize;
             let refuse = |kind| {
                 Err(Error {
                     kind,
@@ -272,18 +244,18 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
     /// The `key =` of a pair in `table`, its nodes made; gives the key's node,
     /// whose value follows.
     fn pair_head(&mut self, table: u32) -> Read<u32, V::Error> {
-        let start = self.pos;
-        let path = key::path(self.src, start, self.options.version);
-        let path = self.lift(path)?;
+        let start = self.at();
+        let src = self.lex.text().str();
+        let path = Self::lift(key::path(&mut self.lex))?;
         self.ws();
-        self.expect(b'=', "=")?;
+        self.expect(EQUALS, "=")?;
         self.ws();
         let mut parent = table;
         let mut keys = path.keys().peekable();
         while let Some(k) = keys.next() {
             let last = keys.peek().is_none();
             let hash = k.hash();
-            let at = k.raw().as_ptr() as usize - self.src.as_ptr() as usize;
+            let at = k.raw().as_ptr() as usize - src.as_ptr() as usize;
             parent = match (self.index.find(parent, &k, hash), last) {
                 (None, false) => self.index.child(parent, &k, hash, Kind::Dotted)?,
                 (None, true) => self.index.child(parent, &k, hash, Kind::Value)?,
@@ -334,28 +306,27 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
         let mut depth = depth;
         let mut target = owner;
         loop {
-            let at = self.pos;
+            let at = self.at();
             self.index.open(target, at);
-            let mut closed = match self.peek() {
-                Some(c @ (b'[' | b'{')) => {
+            let mut closed = match self.lex.ahead() {
+                tok @ (L_BRACKET | L_BRACE) => {
                     depth += 1;
                     self.deeper(depth)?;
-                    let begun = if c == b'[' {
+                    let begun = if tok == L_BRACKET {
                         self.visitor.begin_array()
                     } else {
                         self.visitor.begin_table()
                     };
                     Self::told(begun, at)?;
-                    self.pos += 1;
+                    self.eat(tok);
                     self.index.set_up(target, open);
                     open = target;
                     false
                 },
                 _ => {
-                    let scalar = scalar_at(self.src, at, self.options.version);
-                    let scalar = self.lift(scalar)?;
-                    Self::told(self.visitor.scalar(scalar), at)?;
-                    self.index.close(target, self.pos);
+                    let value = Self::lift(scalar(&mut self.lex))?;
+                    Self::told(self.visitor.scalar(value), at)?;
+                    self.index.close(target, self.at());
                     true
                 },
             };
@@ -366,31 +337,30 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
                     return Ok(());
                 }
                 let array = self.index.opens_with(open) == b'[';
-                let ends = if array { b']' } else { b'}' };
                 let mut finished = false;
                 if array {
                     self.blank()?;
-                    if self.eat(b']') {
+                    if self.eat(R_BRACKET) {
                         finished = true;
                     } else if closed {
-                        self.expect(b',', ", or ]")?;
+                        self.expect(COMMA, ", or ]")?;
                         self.blank()?;
-                        finished = self.eat(b']');
+                        finished = self.eat(R_BRACKET);
                     }
                     if !finished {
                         let kind =
-                            if self.peek() == Some(b'{') { Kind::Element } else { Kind::Item };
-                        target = self.index.keyless(open, kind, self.pos)?;
+                            if self.lex.ahead() == L_BRACE { Kind::Element } else { Kind::Item };
+                        target = self.index.keyless(open, kind, self.at())?;
                         break;
                     }
                 } else {
                     self.gap()?;
-                    if self.eat(b'}') {
+                    if self.eat(R_BRACE) {
                         finished = true;
                     } else if closed {
-                        self.expect(b',', ", or }")?;
+                        self.expect(COMMA, ", or }")?;
                         self.gap()?;
-                        finished = self.options.version == Version::V1_1_0 && self.eat(b'}');
+                        finished = self.options.version == Version::V1_1_0 && self.eat(R_BRACE);
                     }
                     if !finished {
                         target = self.pair_head(open)?;
@@ -398,11 +368,10 @@ impl<'s, 'n, 'v, V: Visitor<'s>> Parser<'s, 'n, 'v, V> {
                     }
                 }
                 let ended = if array { self.visitor.end_array() } else { self.visitor.end_table() };
-                Self::told(ended, self.pos - 1)?;
-                debug_assert_eq!(self.b[self.pos - 1], ends);
+                Self::told(ended, self.at() - 1)?;
                 let done = open;
                 open = self.index.up(done);
-                self.index.close(done, self.pos);
+                self.index.close(done, self.at());
                 depth -= 1;
                 closed = true;
             }
